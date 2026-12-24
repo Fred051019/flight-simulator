@@ -1,0 +1,142 @@
+/**
+ * CameraController.js — 追尾、座艙、環繞三種視角、速度視野拉伸與鏡頭震動
+ *
+ * 攝影機位置一律由「飛機當下位置 + 偏移」求得，只平滑姿態不平滑位置，極高速時也不會落後或抖動。
+ */
+import * as THREE from 'three';
+
+export const CAMERA_MODES = Object.freeze(['chase', 'cockpit', 'orbit']);
+export const CAMERA_NAMES = Object.freeze({ chase: '追尾', cockpit: '駕駛艙', orbit: '環繞' });
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+export class CameraController {
+  constructor(camera, dom) {
+    this.camera = camera;
+    this.mode = 'chase';
+    this.frame = new THREE.Quaternion();        // 平滑後的追尾參考姿態
+    this.orbit = { yaw: 0.7, pitch: 0.18, zoom: 1.35 };
+    this.look = { yaw: 0, pitch: 0 };           // 座艙轉頭
+    this.chaseZoom = 1;
+    this.trauma = 0;
+    this.time = 0;
+    this.surge = 0;
+    this.gLag = 1;
+    this.rush = 0;                              // 貼地速度感 0~1
+    this.burner = 0;
+    this._v = new THREE.Vector3(); this._u = new THREE.Vector3(); this._t = new THREE.Vector3();
+    this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._m = new THREE.Matrix4();
+    this._bind(dom);
+  }
+
+  _bind(dom) {
+    const zoom = (k) => {
+      if (this.mode === 'orbit') this.orbit.zoom = clamp(this.orbit.zoom * k, 0.45, 14);
+      else if (this.mode === 'chase') this.chaseZoom = clamp(this.chaseZoom * k, 0.6, 4);
+    };
+    let drag = null, gap = 0;
+    const fingers = new Map();                 // 觸控：雙指縮放
+    dom.addEventListener('pointerdown', (e) => { fingers.set(e.pointerId, e); gap = 0; drag = { x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); });
+    dom.addEventListener('pointerup', (e) => { fingers.delete(e.pointerId); drag = null; });
+    dom.addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); drag = null; });
+    dom.addEventListener('pointermove', (e) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
+      if (fingers.size > 1) {
+        const [a, b] = fingers.values(), d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        if (gap && d) zoom(gap / d);
+        gap = d; return;
+      }
+      if (!drag) return;
+      const dx = (e.clientX - drag.x) * 0.005, dy = (e.clientY - drag.y) * 0.005;
+      drag = { x: e.clientX, y: e.clientY };
+      if (this.mode === 'cockpit') {
+        this.look.yaw = clamp(this.look.yaw + dx, -2.7, 2.7);
+        this.look.pitch = clamp(this.look.pitch + dy, -1.25, 1.35);
+      } else {
+        if (this.mode === 'chase') this.setMode('orbit');
+        this.orbit.yaw -= dx;
+        this.orbit.pitch = clamp(this.orbit.pitch + dy, -1.45, 1.45);
+      }
+    });
+    dom.addEventListener('dblclick', () => { this.look.yaw = 0; this.look.pitch = this.cockpit?.look ?? 0; });
+    dom.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoom(Math.exp(clamp(e.deltaY, -200, 200) * 0.001));
+    }, { passive: false });
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.look.yaw = 0;
+    this.look.pitch = mode === 'cockpit' ? this.cockpit?.look ?? 0 : 0;
+  }
+
+  /** 座艙內低頭看儀表 / 抬頭 */
+  glance() { const up = this.cockpit?.look ?? 0; if (this.mode === 'cockpit') { this.look.yaw = 0; this.look.pitch = this.look.pitch > up - 0.2 ? up - 0.42 : up; } }
+
+  next() { this.setMode(CAMERA_MODES[(CAMERA_MODES.indexOf(this.mode) + 1) % CAMERA_MODES.length]); return this.mode; }
+
+  /** 觸發震動，strength 0~1 */
+  shake(strength) { this.trauma = Math.min(1, this.trauma + strength); }
+
+  /** 立即對齊飛機姿態（重置後呼叫，避免鏡頭甩動） */
+  snap(aircraft) { this.frame.copy(aircraft.quaternion); this.trauma = 0; this.surge = 0; this.gLag = 1; this.rush = 0; this.burner = 1; }
+
+  /**
+   * @param {THREE.Object3D} aircraft 已套用浮動原點的飛機
+   * @param {(x:number,z:number)=>number} groundAt 場景座標的地面高度
+   */
+  update(dt, aircraft, telemetry, spec, groundAt) {
+    const cam = this.camera, t = telemetry, p = aircraft.position, V = this._v;
+    this.time += dt;
+    this.gLag += (t.nz - this.gLag) * Math.min(1, dt * 5);
+    this.surge += (clamp(t.nx, -2, 4) - this.surge) * Math.min(1, dt * 2.5);
+    // 貼地：離地越低、地速越高越強；點燃後燃器的瞬間另給一次推背震動
+    const rush = t.onGround || t.crashed ? 0 : clamp(1 - t.agl / 90, 0, 1) * clamp((t.groundSpeed - 90) / 200, 0, 1);
+    this.rush += (rush - this.rush) * Math.min(1, dt * 4);
+    if (t.afterburner - this.burner > 0.25) { this.shake(0.3); this.burner = t.afterburner; }
+    else if (t.afterburner < this.burner) this.burner = t.afterburner;
+    let fov = 58;
+
+    if (this.mode === 'cockpit') {
+      const [ex, ey, ez] = spec.eye;
+      V.set(ex, ey - clamp(this.gLag - 1, -3, 9) * 0.006, ez + clamp(this.surge, -1, 3) * 0.012);
+      cam.position.copy(V.applyQuaternion(aircraft.quaternion)).add(p);
+      this._q.setFromEuler(this._e.set(this.look.pitch, this.look.yaw, 0));
+      cam.quaternion.copy(aircraft.quaternion).multiply(this._q);
+      this.frame.copy(aircraft.quaternion);
+      fov = (this.cockpit?.fov ?? 72) + 4 * this.rush + clamp(t.mach * 0.8, 0, 4);
+    } else if (this.mode === 'orbit') {
+      const { yaw, pitch, zoom } = this.orbit, d = spec.chase * zoom;
+      cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(p);
+      cam.position.y = Math.max(cam.position.y, groundAt(cam.position.x, cam.position.z) + 1);
+      cam.quaternion.setFromRotationMatrix(this._m.lookAt(cam.position, p, this._u.set(0, 1, 0)));
+      this.frame.slerp(aircraft.quaternion, 1 - Math.exp(-dt * 4));
+      fov = 50;
+    } else {
+      this.frame.slerp(aircraft.quaternion, 1 - Math.exp(-dt * 4.2));
+      const d = spec.chase * this.chaseZoom * (1 + clamp(this.surge, -1, 3) * 0.09);
+      cam.position.copy(V.set(0, d * 0.2, d).applyQuaternion(this.frame)).add(p);
+      cam.position.y = Math.max(cam.position.y, groundAt(cam.position.x, cam.position.z) + 1.2);
+      this._t.set(0, d * 0.06, -d * 1.2).applyQuaternion(this.frame).add(p);
+      this._u.set(0, 1, 0).applyQuaternion(this.frame);
+      cam.quaternion.setFromRotationMatrix(this._m.lookAt(cam.position, this._t, this._u));
+      fov += clamp(t.tas * 0.022, 0, 9) + clamp(t.mach - 1, 0, 9) * 0.8 + 8 * this.rush + 7 * t.afterburner;
+    }
+
+    // 震動：音爆等事件（trauma 衰減）+ 失速抖振、後燃器、滑行等持續來源
+    this.trauma = Math.max(0, this.trauma - dt * 0.75);
+    const near = this.mode === 'cockpit' ? 1 : 0.55;
+    const steady = 0.05 * t.buffet * Math.min(1, t.tas / 80) + 0.009 * t.afterburner + 0.007 * t.scramjet + 0.011 * this.rush + (t.onGround ? 0.004 * Math.min(1, t.groundSpeed / 70) : 0);
+    const a = (this.trauma ** 2 * 0.07 + steady * 0.5) * near;
+    if (a > 1e-5) {
+      const n = (f, o) => Math.sin(this.time * f + o) * 0.6 + Math.sin(this.time * f * 1.73 + o * 2.1) * 0.4;
+      this._q.setFromEuler(this._e.set(n(83, 0) * a, n(71, 2) * a * 0.8, n(63, 4) * a * 1.2));
+      cam.quaternion.multiply(this._q);
+      if (this.mode !== 'cockpit') cam.position.add(V.set(n(77, 1), n(91, 3), n(67, 5)).multiplyScalar(a * spec.chase * 0.18));
+    }
+    fov += this.trauma ** 2 * 5;
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 6); cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld(true);
+  }
+}

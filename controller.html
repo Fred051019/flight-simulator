@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a1017">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>手機操控台</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --ink: #eaf2f7; --dim: #93a7b5; --deck: #0a1017; --plate: #141d27; --edge: #263442; --live: #7cc7ff; --go: #ff7a2f; --green: #4be08a; --red: #ff4b3e; --lcd: #06140f; --seg: #9df5c4;
+  --num: "SF Mono", "Roboto Mono", Consolas, ui-monospace, monospace;
+  font: 15px/1.5 system-ui, "Noto Sans TC", "PingFang TC", sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--deck); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+
+/* 配對畫面 */
+#join { height: 100%; overflow-y: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 14px; width: min(400px, 100%); margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); }
+#join h1 { margin: 0; font-size: 26px; line-height: 1.25; }
+#join p { margin: 0; color: var(--dim); }
+#join label { font-size: 14px; color: var(--dim); }
+#pin { width: 100%; margin-top: 4px; padding: 8px 0 8px .3em; text-align: center; font: 600 44px/1.2 var(--num); letter-spacing: .3em; color: var(--ink); background: var(--plate); border: 1px solid var(--edge); border-radius: 10px; }
+#start { padding: 15px; border: 0; border-radius: 10px; background: var(--go); color: #1b0c02; font-weight: 700; font-size: 18px; }
+#start:disabled { opacity: .6; }
+#error { color: #ff9b8f !important; min-height: 1.5em; }
+#insecure { padding: 12px 14px; background: var(--plate); border-radius: 10px; }
+#insecure button { display: block; margin-top: 8px; padding: 8px 14px; background: none; border: 1px solid var(--live); color: var(--live); border-radius: 8px; }
+
+/* 操作面板：--w、--h 為寬高的百分之一 */
+#deck { position: fixed; left: 0; top: 0; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; display: grid; grid-template-columns: calc(21 * var(--w)) 1fr calc(27 * var(--w)); gap: calc(2 * var(--w)); padding: 10px 14px; background: var(--deck); }
+#deck * { touch-action: none; }
+:root[data-turn="0"] #deck { padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+:root[data-turn="90"] #deck { padding-left: max(14px, env(safe-area-inset-top)); padding-right: max(14px, env(safe-area-inset-bottom)); }
+:root[data-turn="270"] #deck { padding-left: max(14px, env(safe-area-inset-bottom)); padding-right: max(14px, env(safe-area-inset-top)); }
+#deck > div { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* 油門 */
+#throttle { --p: 0; --lever: 58px; position: relative; flex: 1; min-height: 0; background: var(--plate); border-radius: 12px; }
+#rail { position: absolute; left: 0; right: 0; top: calc(var(--lever) / 2 + 6px); bottom: calc(var(--lever) / 2 + 6px); }
+#rail::before { content: ""; position: absolute; left: 50%; width: 12px; margin-left: -6px; top: -14px; bottom: -14px; border-radius: 6px; background: #05090d; box-shadow: inset 0 0 0 1px var(--edge); }
+#rail::after { content: ""; position: absolute; left: 50%; width: 12px; margin-left: -6px; bottom: -14px; height: calc(var(--p) * 100% + 14px); border-radius: 6px; background: var(--live); opacity: .75; }
+#throttle.burn #rail::after { background: var(--go); opacity: 1; }
+#ab { position: absolute; left: 6px; right: 6px; top: calc(var(--lever) / -2); height: calc(16% + var(--lever) / 2); border-radius: 8px 8px 0 0; background: repeating-linear-gradient(-45deg, #ff7a2f2e 0 7px, transparent 7px 14px); border-bottom: 2px solid var(--go); }
+#throttle.dry #ab { display: none; }
+#rail i { position: absolute; right: 8px; font: 11px/1 var(--num); font-style: normal; color: var(--dim); transform: translateY(50%); }
+#rail i::before { content: ""; position: absolute; right: calc(100% + 5px); top: 50%; width: 8px; height: 1px; background: var(--dim); }
+#lever { position: absolute; z-index: 1; left: 8%; right: 8%; height: var(--lever); bottom: calc(var(--p) * 100% - var(--lever) / 2); border-radius: 10px; background: linear-gradient(#3b4c5c, #243240 48%, #1a2530 52%, #2a3947); border: 1px solid #55697b; display: grid; place-items: center; font: 700 22px/1 var(--num); box-shadow: 0 5px 14px #000a; }
+#throttle:not(.held) #lever, #throttle:not(.held) #rail::after { transition: bottom .12s linear, height .12s linear; }
+#throttle.held #lever { border-color: var(--live); } #throttle.burn #lever { border-color: var(--go); color: #ffc7a3; }
+#yaw { --x: 0; position: relative; height: 50px; flex: none; background: var(--plate); border-radius: 12px; }
+#yaw::before { content: ""; position: absolute; left: 14%; right: 14%; top: 50%; height: 8px; margin-top: -4px; border-radius: 4px; background: linear-gradient(90deg, #05090d 49%, var(--dim) 49% 51%, #05090d 51%); }
+#yaw b { position: absolute; left: calc(50% + var(--x) * 36%); top: 5px; bottom: 5px; width: 40px; margin-left: -20px; border-radius: 8px; background: linear-gradient(90deg, #2a3947, #3b4c5c, #2a3947); border: 1px solid #55697b; }
+#yaw:not(.held) b { transition: left .12s; }
+.cap { font-size: 12px; line-height: 1.2; color: var(--dim); text-align: center; }
+
+/* 儀表 */
+#lcd { position: relative; flex: none; padding: 8px 12px; border-radius: 10px; background: var(--lcd); box-shadow: inset 0 0 0 1px #1d3a30, inset 0 2px 12px #000; color: var(--seg); }
+#lcd dl { margin: 0; display: grid; grid-template-columns: 1fr 1.35fr 1fr .8fr; gap: 6px; }
+#lcd dt { font-size: 11px; line-height: 1.2; color: #69a98a; } #lcd dd { margin: 0; font: 600 24px/1.15 var(--num); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#lcd p { margin: 2px 0 0; display: flex; gap: 10px; font-size: 12px; line-height: 1.4; color: #69a98a; } #lcd p span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #note { flex: 1; color: var(--seg); }
+#lamps { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#lamps b { padding: 3px; border-radius: 6px; text-align: center; font-size: 14px; letter-spacing: .06em; background: #1c1214; color: #7a4a48; }
+#lamps b.on { background: var(--red); color: #fff; animation: blink .5s steps(2) infinite; }
+@keyframes blink { 50% { background: #8a1c14; } }
+
+/* 開關 */
+#switches { position: relative; flex: 1; min-height: 0; display: grid; grid-template: 1fr 1fr / repeat(4, 1fr); gap: 8px; }
+#switches button { position: relative; min-width: 0; padding: 12px 2px 4px; border: 1px solid var(--edge); border-radius: 10px; background: linear-gradient(#1f2b37, #141d27); box-shadow: 0 3px 0 #05090d; display: flex; flex-direction: column; justify-content: center; align-items: center; line-height: 1.25; overflow: hidden; }
+#switches button::before { content: ""; position: absolute; top: 7px; width: 26px; height: 5px; border-radius: 3px; background: #2f3d4a; }
+#switches button.on::before { background: var(--live); box-shadow: 0 0 8px #7cc7ff99; }
+#switches button:active, #switches button.held { transform: translateY(2px); box-shadow: 0 1px 0 #05090d; }
+#switches b { font-size: clamp(10px, calc(1.5 * var(--w)), 14px); } #switches small { font-size: 11px; color: var(--dim); white-space: nowrap; } #switches em { font-style: normal; font-size: 12px; color: var(--ink); white-space: nowrap; }
+#switches #gear::before { width: 34px; height: 8px; top: 6px; background: radial-gradient(circle at 4px 4px, #2f3d4a 4px, transparent 4.5px) 0 0 / 13px 8px; border-radius: 0; box-shadow: none; }
+#switches #gear.locked::before { background-image: radial-gradient(circle at 4px 4px, var(--green) 4px, transparent 4.5px); } #switches #gear.moving::before { background-image: radial-gradient(circle at 4px 4px, var(--red) 4px, transparent 4.5px); }
+#switches #brake.held { border-color: var(--go); } #switches #brake.held::before { background: var(--go); }
+#switches #scramjet.on::before { background: var(--go); box-shadow: 0 0 8px var(--go); }
+#guard { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; border-radius: 9px; background: repeating-linear-gradient(-45deg, #a3241bf0 0 10px, #8a1c14f0 10px 20px); color: #ffe3df; font-weight: 700; font-size: 13px; transform-origin: top; transition: transform .18s; }
+#guard small { color: #ffc9c2 !important; font-weight: 400; }
+#scramjet.open #guard, #scramjet.on #guard { transform: scaleY(.09); color: transparent; } #scramjet.open #guard small, #scramjet.on #guard small { color: transparent !important; }
+#scramjet:disabled { opacity: .45; } #scramjet:disabled #guard { background: #2a2023; color: var(--dim); }
+#switches .cargo { display: none; } #switches.cargo { grid-template-columns: repeat(4, 1fr) 1.15fr; } #switches.cargo .cargo { display: flex; } #switches.cargo #scramjet { display: none; }
+#switches #drop { grid-column: 5; grid-row: 1 / 3; border-color: #b8501a; background: linear-gradient(#e8691f, #b8470f); box-shadow: 0 3px 0 #4a1c05; color: #fff; } #switches #drop small, #switches #drop em { color: #ffe3d1; } #switches #drop::before { background: #ffd2b5; } #switches #drop:disabled { opacity: .4; }
+#switches.bay #door { display: flex; } #switches.bay #scramjet { display: none; }
+#switches #door.on::before { background: var(--green); } #switches #door.moving::before { background: #ffb52e; }
+#switches #primary { position: absolute; z-index: 2; inset: 0; border: 0; border-radius: 12px; background: var(--go); color: #1b0c02; font-size: 24px; font-weight: 700; }
+#switches #primary::before { display: none; }
+
+/* 搖桿 */
+#stick { --s: min(calc(25 * var(--w)), calc(62 * var(--h))); position: relative; flex: none; align-self: center; width: var(--s); height: var(--s); border-radius: 50%; background: radial-gradient(circle, #1b2733, #101820 70%); box-shadow: inset 0 0 0 2px var(--edge), inset 0 0 0 calc(var(--s) * .16) #0d141c; }
+#stick::before, #stick::after { content: ""; position: absolute; background: #34465666; left: 50%; top: 12%; bottom: 12%; width: 1px; } #stick::after { left: 12%; right: 12%; top: 50%; bottom: auto; width: auto; height: 1px; }
+#knob { --x: 0; --y: 0; position: absolute; z-index: 1; left: 50%; top: 50%; width: 34%; height: 34%; margin: -17% 0 0 -17%; border-radius: 50%; transform: translate(calc(var(--x) * var(--s) * .33), calc(var(--y) * var(--s) * -.33)); }
+#stick[data-mode="tilt"] #knob { border: 3px solid var(--live); background: #7cc7ff22; } #stick[data-mode="touch"] #knob { background: radial-gradient(circle at 40% 35%, #5b7186, #26343f); border: 1px solid #6d8397; }
+#calibrate { flex: 1; min-height: 40px; max-height: 84px; border: 1px solid var(--live); border-radius: 10px; background: #12283a; color: #d8efff; font-weight: 700; letter-spacing: .04em; line-height: 1.2; }
+#calibrate small { display: block; font-weight: 400; font-size: 11px; letter-spacing: 0; color: var(--live); } #calibrate:disabled { opacity: .35; } #calibrate:active { background: var(--live); color: #06131c; }
+#foot { flex: none; display: flex; gap: 8px; margin-top: auto; } #mode { flex: 1; }
+.seg { display: flex; border: 1px solid var(--edge); border-radius: 9px; overflow: hidden; } .seg button { flex: 1; min-height: 38px; padding: 0 8px; border: 0; background: var(--plate); color: var(--dim); white-space: nowrap; } .seg button[aria-pressed="true"] { background: #274055; color: var(--ink); font-weight: 600; }
+#options { min-width: 52px; border: 1px solid var(--edge); border-radius: 9px; background: var(--plate); }
+#sheet { position: absolute; z-index: 5; right: 14px; top: 10px; bottom: 10px; width: min(340px, 60%); padding: 14px 16px; background: #17222e; border: 1px solid var(--edge); border-radius: 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+#sheet p { margin: 0; font-size: 13px; color: var(--dim); } #sheetClose { margin-top: auto; min-height: 42px; border: 0; border-radius: 9px; background: var(--live); color: #06131c; font-weight: 700; }
+
+#tip, #banner { position: absolute; z-index: 4; left: 50%; top: 12px; transform: translateX(-50%); margin: 0; padding: 8px 16px; border-radius: 9px; background: #21303d; border: 1px solid #40556a; white-space: nowrap; font-size: 14px; } #banner { background: #7a2018; border-color: #c0483c; }
+#flash { position: absolute; inset: 0; z-index: 6; pointer-events: none; opacity: 0; box-shadow: inset 0 0 0 10px var(--c, #fff), inset 0 0 60px var(--c, #fff); } #flash[data-k="touchdown"] { --c: var(--green); } #flash[data-k="sonic"] { --c: var(--live); } #flash:is([data-k="stall"], [data-k="overg"]) { --c: #ffb52e; } #flash[data-k="drop"] { --c: var(--go); } #flash[data-k="crash"] { --c: var(--red); }
+#flash.go { animation: flash .55s ease-out; } @keyframes flash { 0% { opacity: .95; } 100% { opacity: 0; } }
+
+.tight #lcd { padding: 5px 10px; } .tight #lcd dd { font-size: 20px; } .tight #yaw { height: 42px; } .tight > div { gap: 6px !important; } .tight #switches { gap: 6px !important; } .tight #throttle { --lever: 48px; } .tight #lamps b { padding: 1px; font-size: 13px; } .tight .seg button { min-height: 34px; } .tight #switches small { display: none; } .tight .cap { display: none; } .tight #options { min-width: 44px; }
+@media (prefers-reduced-motion: reduce) { #lamps b.on { animation: none; } }
+</style>
+</head>
+<body>
+<form id="join" autocomplete="off">
+  <h1>手機操控台</h1>
+  <p>橫握手機就能駕駛電腦上的飛機。</p>
+  <label>電腦畫面上的配對碼<input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="4" aria-label="4 位數配對碼" required></label>
+  <button id="start" type="submit">開始操控</button>
+  <p id="error" role="alert"></p>
+  <p>若手機詢問「動作與方向」，請按允許。</p>
+  <p id="silent">這支手機的瀏覽器不能震動，改以螢幕邊緣閃光提示。</p>
+  <div id="insecure" hidden><p>目前的連線不能使用體感，只能用觸控搖桿。</p><button id="secureLink" type="button">切換到安全連線</button></div>
+</form>
+
+<main id="deck" hidden>
+  <div>
+    <div id="throttle" role="slider" aria-label="油門" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="display:block">
+      <div id="rail"><div id="ab"></div><i style="bottom:0">0</i><i style="bottom:22.1%">25</i><i style="bottom:44.2%">50</i><i style="bottom:66.3%">75</i><i style="bottom:100%">AB</i><div id="lever"><span id="percent">0%</span></div></div>
+    </div>
+    <div id="yaw" role="slider" aria-label="方向舵" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" style="display:block"><b></b></div>
+    <div class="cap">方向舵 YAW</div>
+  </div>
+
+  <div>
+    <div id="lcd">
+      <dl><div><dt>IAS 節</dt><dd id="ias">0</dd></div><div><dt>ALT 英尺</dt><dd id="alt">0</dd></div><div><dt>MACH</dt><dd id="mach">0.00</dd></div><div><dt>G</dt><dd id="g">1.0</dd></div></dl>
+      <p><span id="name">等待電腦</span><span id="note"></span><span id="rtt"></span></p>
+    </div>
+    <div id="lamps"><b id="stall">STALL</b><b id="pull">PULL UP</b></div>
+    <div id="switches">
+      <button id="gear" type="button"><b>GEAR</b><small>起落架</small><em id="gearText"></em></button>
+      <button id="flaps" type="button"><b>FLAPS</b><small>襟翼</small><em id="flapsText"></em></button>
+      <button id="airbrake" type="button"><b>AIRBRAKE</b><small>減速板</small><em id="airbrakeText"></em></button>
+      <button id="scramjet" type="button"><b>SCRAMJET</b><small>超燃衝壓</small><em id="scramjetText"></em><span id="guard">SCRAMJET<small>掀開護蓋</small></span></button>
+      <button id="door" class="cargo" type="button"><b>CARGO DOOR</b><small>貨艙門</small><em id="doorText"></em></button>
+      <button id="drop" class="cargo" type="button"><b>DROP CARGO</b><small>空投釋放</small><em id="dropText"></em></button>
+      <button id="cam" type="button"><b>CAM</b><small>視角</small><em id="camText"></em></button>
+      <button id="time" type="button"><b>TIME</b><small>時間倍速</small><em id="timeText">1x</em></button>
+      <button id="ap" type="button"><b>AUTO</b><small>自動駕駛</small><em id="apText"></em></button>
+      <button id="brake" type="button"><b>BRAKE</b><small>輪煞</small><em>按住</em></button>
+      <button id="primary" type="button" hidden>開始飛行</button>
+    </div>
+  </div>
+
+  <div>
+    <div id="stick" data-mode="tilt" style="display:block"><div id="knob"></div></div>
+    <button id="calibrate" type="button">CALIBRATE<small>目前角度設為中立</small></button>
+    <div id="foot"><div id="mode" class="seg" role="group" aria-label="操作模式"><button type="button" data-mode="tilt" aria-pressed="true">體感</button><button type="button" data-mode="touch" aria-pressed="false">觸控</button></div><button id="options" type="button">設定</button></div>
+  </div>
+
+  <section id="sheet" aria-label="手機設定" hidden>
+    <p>體感靈敏度</p><div id="levels" class="seg" role="group"><button type="button" data-level="low">低</button><button type="button" data-level="mid">中</button><button type="button" data-level="high">高</button></div>
+    <p>往自己方向傾斜時</p><div id="inverts" class="seg" role="group"><button type="button" data-invert="0">機頭上仰</button><button type="button" data-invert="1">機頭下俯</button></div>
+    <button id="sheetClose" type="button">完成</button>
+  </section>
+  <p id="tip" role="status" hidden></p>
+  <p id="banner" role="alert" hidden></p>
+  <div id="flash"></div>
+</main>
+<script type="module" src="src/mobile/MobileController.js"></script>
+</body>
+</html>

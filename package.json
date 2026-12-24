@@ -1,0 +1,13 @@
+{
+  "name": "flight-sim",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server/ws-relay.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

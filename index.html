@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>擬真飛行模擬器</title>
+<meta name="claude:search" content="在瀏覽器試飛的 3D 擬真飛行模擬器。十八款機型：星宇航空 A350-1000 空山金與空山銀、787-9、C-17、C-5M、B-1B、B-2、B-52H、F/A-18E、F-16C、F-15EX、F-35A、F-22、陣風、颱風、獅鷲、SR-72 暗星、F/A-37。運輸機可載貨飛往各機場，或低空空投救援物資。即時合成的引擎、風切、音爆與語音告警，支援鍵盤、手把與飛行搖桿，本機版可用手機當體感搖桿。有鹽湖盆地、紅岩大峽谷、雪山與群島海岸，可沿光環路線挑戰低空穿越峽谷並計時計分。全地球航線模式：桃園、羽田、香港、洛杉磯、甘迺迪、希斯洛、杜拜、愛德華八座機場，含大圓導航、時間倍速、自動駕駛、ILS 進場與塔台語音。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1218">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="飛行模擬器">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./assets/icon-192.png">
+<link rel="apple-touch-icon" href="./assets/icon-192.png">
+<style>
+:root { color-scheme: dark; --ink: #eaf3f6; --dim: #9fb4bf; --glass: rgba(9, 18, 27, .58); --solid: #0e1924; --line: rgba(160, 205, 225, .20); --go: #ff7a2f; --live: #7cc7ff; --bar: 56px; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1218; color: var(--ink); font: 15px/1.5 "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+#view, #hud { position: fixed; inset: 0; width: 100%; height: 100%; }
+#view canvas { display: block; touch-action: none; }
+#hud { pointer-events: none; }
+button, select { font: inherit; color: inherit; border: 1px solid var(--line); background: rgba(170, 215, 235, .07); border-radius: 5px; min-height: 40px; padding: 6px 12px; cursor: pointer; }
+button:hover, select:hover { background: rgba(170, 215, 235, .17); }
+:is(button, select, input):focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--ink); color: #0d1820; border-color: var(--ink); }
+.primary { background: var(--go); border-color: var(--go); color: #1b0b02; font-weight: 700; }
+.primary:hover { background: #ff9555; }
+.glass { background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--line); }
+
+/* 頂部控制列 */
+#bar { position: fixed; z-index: 3; inset: 0 0 auto; height: var(--bar); display: flex; align-items: center; gap: 14px; padding: 0 14px; border-width: 0 0 1px; }
+#bar select { flex: 0 1 300px; min-width: 150px; font-weight: 700; text-overflow: ellipsis; }
+#bar select option, #bar select optgroup { background: var(--solid); color: var(--ink); }
+#spawns { display: flex; gap: 6px; flex: 1; }
+#spawns button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#spawns kbd { font: inherit; font-weight: 700; color: var(--live); margin-right: 7px; }
+#spawns [aria-pressed=true] kbd { color: inherit; }
+#spawns .s { display: none; }
+#tools { display: flex; gap: 6px; }
+#tools button { white-space: nowrap; }
+@media (max-width: 1420px) { #bar { gap: 10px; } #bar select { flex-basis: 220px; } #spawns button { flex: 0 1 auto; padding: 6px 10px; } #spawns .l { display: none; } #spawns .s { display: inline; } }
+@media (max-width: 1000px) { :root { --bar: 100px; } #bar { flex-wrap: wrap; align-content: center; gap: 6px 8px; padding: 0 8px; } #bar select { flex: 1 1 100%; order: -2; } #bar > * { max-width: 100%; } #spawns { flex: 1 1 auto; } #spawns button, #tools button { padding: 4px 9px; min-height: 36px; font-size: 13px; } }
+
+/* 航線列 */
+#route { position: fixed; z-index: 3; inset: var(--bar) 0 auto; min-height: 46px; display: flex; align-items: center; gap: 8px 10px; padding: 4px 14px; border-width: 0 0 1px; font-size: 14px; }
+#route select, #route button { min-height: 36px; padding: 4px 10px; }
+#route label { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; flex: 0 1 auto; }
+#route select { color: var(--ink); width: 210px; text-overflow: ellipsis; }
+#route select option { background: var(--solid); color: var(--ink); }
+#trip { flex: 1; display: flex; gap: 4px 16px; justify-content: center; color: var(--dim); white-space: nowrap; }
+#trip b { color: #ff9df5; font-size: 16px; margin-left: 5px; }
+#warp { display: flex; }
+#warp button { border-radius: 0; margin-left: -1px; min-width: 46px; }
+#warp button:first-child { border-radius: 5px 0 0 5px; } #warp button:last-child { border-radius: 0 5px 5px 0; }
+#route :disabled { opacity: .4; cursor: default; }
+#route button { white-space: nowrap; }
+.local :is(#trip, #warp, #ap, #skip) { display: none; }
+@media (max-width: 1240px) { #route select { width: 150px; } #trip { gap: 4px 10px; } }
+@media (max-width: 1000px) { #route { flex-wrap: wrap; padding: 4px 8px; } #route label { flex: 1 1 40%; } #route label span { display: none; } #route select { width: 100%; } #trip { flex: 1 1 100%; order: 3; justify-content: flex-start; } }
+
+/* 訊息欄：塔台字幕與操作提示。固定在右上角，窄視窗改到右下角，不進入前方視野 */
+#messages { position: fixed; z-index: 2; right: 14px; top: calc(var(--bar) + 54px); width: clamp(250px, calc(50vw - 215px), 380px); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#messages > * { border-radius: 8px; padding: 7px 12px; font-size: 13px; line-height: 1.4; }
+#radio { border-left: 3px solid #7dffb0; }
+#radio b { display: block; font-size: 12px; font-weight: 600; color: #7dffb0; }
+#radio p { margin: 0; }
+#radio p + p { color: var(--dim); font-size: 12px; }
+#note { margin: 0; color: #ffc08a; font-weight: 600; white-space: pre-line; }
+@media (max-width: 1000px) { #messages { top: auto; bottom: 14px; width: min(320px, calc(50vw - 70px)); } }
+@media (max-width: 600px) { #messages { width: calc(100vw - 242px); } #messages > * { font-size: 12px; padding: 6px 9px; } }
+
+/* 飛行數據與按鍵提示 */
+.panel { position: fixed; z-index: 2; bottom: 14px; border-radius: 8px; padding: 10px 14px; font-size: 13px; pointer-events: none; }
+#data { left: 14px; width: 252px; }
+#data h2 { margin: 0 0 6px; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#data dl { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 1px 8px; margin: 0; }
+#data dt { color: var(--dim); }
+#data dd { margin: 0; text-align: right; font-weight: 600; }
+#data dl > .wide { grid-column: 2 / -1; }
+#data .on { color: #ffc94d; } #data .bad { color: #ff6f5e; } #data .cool { color: var(--live); }
+#thr { height: 6px; margin: 2px 0 6px; background: rgba(0, 0, 0, .45); border-radius: 3px; overflow: hidden; }
+#thr i { display: block; height: 100%; width: 0; background: var(--ink); }
+#hints { right: 14px; }
+#hints table { border-collapse: collapse; }
+#hints th { text-align: left; padding: 0 14px 0 0; font-weight: 700; white-space: nowrap; }
+#hints td { color: var(--dim); }
+@media (max-width: 1000px), (max-height: 560px) { #hints { display: none; } }
+@media (max-height: 540px) { #data { display: none; } }
+@media (max-width: 600px) { #data { width: 210px; font-size: 12px; } }
+
+/* 貨運與空投：運輸機停在地面時顯示 */
+#cargo { position: fixed; z-index: 2; left: 14px; top: calc(var(--bar) + 60px); width: 290px; border-radius: 8px; padding: 12px 14px 14px; font-size: 14px; display: grid; gap: 8px; }
+#cargo h2 { margin: 0; font-size: 15px; }
+#cargoMode { display: flex; } #cargoMode button { flex: 1; min-height: 36px; padding: 4px; margin-left: -1px; border-radius: 0; } #cargoMode button:first-child { border-radius: 5px 0 0 5px; margin: 0; } #cargoMode button:last-child { border-radius: 0 5px 5px 0; }
+#cargo label { display: grid; grid-template-columns: 56px 1fr; align-items: center; color: var(--dim); }
+#cargo select { color: var(--ink); min-height: 36px; padding: 4px 8px; width: 100%; } #cargo option { background: var(--solid); }
+#cargo p { margin: 0; color: #cbdbe2; line-height: 1.45; }
+
+/* 起飛提示與墜毀 */
+#start, #crash { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); text-align: center; border-radius: 10px; padding: 22px 30px; width: max-content; max-width: calc(100% - 24px); }
+#start { bottom: 9%; }
+@media (max-width: 1000px) { #cargo:not([hidden]) ~ #start { left: calc(50% + 152px); max-width: calc(100% - 330px); padding: 18px 20px; } }
+#start h1 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 800; }
+#start p { margin: 4px 0 16px; color: #cbdbe2; }
+#start .primary { font-size: 18px; min-height: 52px; padding: 8px 40px; }
+#crash { top: 32%; }
+#crash h2 { margin: 0 0 4px; font-size: 28px; }
+#crash p { margin: 0 0 18px; color: var(--dim); }
+#crash div { display: flex; gap: 10px; justify-content: center; }
+
+/* 設定 */
+#menu { position: fixed; z-index: 4; inset: 0 auto 0 0; width: min(430px, 100%); background: rgba(12, 21, 31, .93); backdrop-filter: blur(14px); border-right: 1px solid var(--line); padding: 22px 26px 0; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; }
+#menu h1 { margin: 0; font-size: 26px; }
+#menu h2 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--dim); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.row button { flex: 1 0 auto; }
+.actions { position: sticky; bottom: 0; display: flex; gap: 10px; margin: auto -26px 0; padding: 14px 26px 20px; background: #0d1721; }
+.actions .primary { flex: 1; font-size: 17px; min-height: 48px; }
+input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; margin: 0; }
+.slide { display: grid; grid-template-columns: 1fr 52px; gap: 12px; align-items: center; }
+.slide output { text-align: right; }
+
+#keys { position: fixed; z-index: 5; inset: 24px; margin: auto; width: min(640px, calc(100% - 24px)); max-height: calc(100% - 48px); height: fit-content; display: flex; flex-direction: column; background: #101b26; border: 1px solid var(--line); border-radius: 10px; }
+#keys header { display: flex; align-items: center; gap: 10px; padding: 16px 20px 0; }
+#keys h2 { margin: 0 auto 0 0; font-size: 22px; }
+#keys p { margin: 8px 20px 12px; color: var(--dim); font-size: 14px; min-height: 1.5em; }
+#keys [data-list] { overflow-y: auto; padding: 0 20px 20px; }
+#keys h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 500; color: var(--dim); }
+#keys [data-list] p { margin: 4px 0 8px; }
+.keyrow { display: grid; grid-template-columns: 1fr 104px 104px; gap: 8px; align-items: center; padding: 3px 0; }
+.keyrow button, .keyrow select { padding: 6px; width: 100%; }
+.keyrow .wait { background: var(--go); color: #1b0b02; border-color: var(--go); font-weight: 700; }
+.keyrow meter { width: 100%; height: 14px; }
+.keyrow label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+@media (max-width: 480px) { .keyrow { grid-template-columns: 1fr 76px 76px; font-size: 14px; } }
+
+#phone i { font-style: normal; }
+#phone.linked { border-color: #4be08a; color: #aef5c9; }
+#phone.linked i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #4be08a; font-size: 0; margin-right: 3px; vertical-align: middle; position: relative; top: -1px; }
+#phoneBox { position: fixed; z-index: 5; top: calc(var(--bar) + 58px); right: 14px; width: min(560px, calc(100% - 28px)); max-height: calc(100% - var(--bar) - 72px); overflow-y: auto; padding: 16px 20px 20px; background: #101b26; border: 1px solid var(--line); border-radius: 10px; }
+#phoneBox header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+#phoneBox h2 { margin: 0; font-size: 20px; }
+#phoneBox header b { margin-right: auto; font-size: 14px; font-weight: 500; color: var(--dim); }
+#phoneBox header b.on { color: #aef5c9; }
+#phoneBox p { margin: 0 0 10px; }
+#phoneBox code, #phoneBox pre { font: 14px/1.5 Consolas, ui-monospace, monospace; color: #cfe9f5; overflow-wrap: anywhere; }
+#phoneBox pre { margin: 0 0 10px; padding: 10px 14px; background: #08111a; border-radius: 6px; }
+.pair { display: grid; grid-template-columns: 232px 1fr; gap: 6px 20px; }
+.pair canvas { width: 232px; height: 232px; image-rendering: pixelated; border-radius: 6px; }
+.pair .pin { color: var(--dim); } .pair .pin strong { display: block; font-size: 44px; line-height: 1.15; letter-spacing: .14em; color: var(--ink); }
+.pair select { width: 100%; margin-top: 4px; background: var(--solid); }
+.pair .addr, .pair .more { color: var(--dim); font-size: 13px; } .pair .more { grid-column: 1 / -1; margin: 6px 0 0; }
+@media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }
+#loading { position: fixed; z-index: 3; left: 50%; top: calc(var(--bar) + 64px); transform: translateX(-50%); width: min(340px, 84%); text-align: center; text-shadow: 0 1px 6px #000; }
+#loading i { display: block; height: 4px; margin-top: 8px; background: rgba(255, 255, 255, .2); border-radius: 2px; overflow: hidden; }
+#loadBar { display: block; height: 100%; width: 0; background: var(--go); }
+.bare :is(#bar, #route, .panel) { display: none; }
+@media (prefers-reduced-motion: no-preference) { #menu { animation: slide .18s ease-out; } @keyframes slide { from { transform: translateX(-24px); opacity: 0; } } }
+
+/* 手機與平板：飛行中只留觸控元件，選單列移到設定畫面 */
+#touch, #turn { display: none; }
+.touch { --bar: 52px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+.touch * { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.touch #bar, .touch #route { flex-wrap: nowrap; gap: 8px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+.touch #bar select { flex: 1 1 200px; order: 0; } .touch #spawns { flex: 0 1 auto; } .touch :is(#spawns, #tools) button { padding: 4px 9px; font-size: 13px; min-height: 38px; }
+.touch #route label { flex: 0 1 200px; } .touch #route :is(#warp, #ap, #skip) { display: none; } .touch #trip { order: 0; flex: 1 1 auto; }
+.touch #full { display: none; }
+@media (max-width: 760px) { .touch #trip span + span, .touch #spawns kbd { display: none; } .touch #bar select { min-width: 120px; flex-basis: 140px; } }
+.touch #hints, .touch #data { display: none; }
+.touch:has(#menu[hidden]) #spawns { display: none; }
+.touch[data-phase=flight] :is(#bar, #route) { display: none; }
+.touch[data-phase=flight]:not(.bare) #touch { display: block; }
+.touch #menu { inset: calc(var(--bar) + 46px) 0 0; width: 100%; border: 0; padding: 14px max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left)); display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px 26px; align-content: start; }
+.touch #menu[hidden] { display: none; } .touch #menu h1 { display: none; }
+.touch .actions { grid-column: 1 / -1; margin: 0; padding: 10px 0 max(12px, env(safe-area-inset-bottom)); }
+.touch #start { padding: 12px 24px; bottom: max(12px, env(safe-area-inset-bottom)); } .touch #start h1 { font-size: 22px; } .touch #start p { margin: 2px 0 8px; font-size: 14px; }
+.touch #cargo { left: max(10px, env(safe-area-inset-left)); padding: 10px 12px; gap: 6px; width: 270px; font-size: 13px; }
+.touch #crash { top: 18%; }
+.touch #messages { top: 58px; bottom: auto; right: calc(12px + env(safe-area-inset-right)); width: min(230px, 28vw); } .touch #messages > * { font-size: 12px; padding: 5px 9px; }
+#touch { position: fixed; z-index: 2; inset: 0; pointer-events: none; --u: clamp(44px, 12.4vh, 58px); --l: calc(10px + env(safe-area-inset-left)); --r: calc(12px + env(safe-area-inset-right)); --b: calc(10px + env(safe-area-inset-bottom)); }
+#touch > * { position: absolute; pointer-events: auto; }
+#touch button { font-size: 11px; line-height: 1.25; padding: 0 4px; min-height: 0; border-radius: 8px; background: rgba(9, 18, 27, .52); color: #c3d3db; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+#touch button b { display: block; font-size: 13px; color: var(--ink); }
+#touch button[aria-pressed=true] { background: rgba(124, 199, 255, .30); border-color: var(--live); }
+#touch button:active, #touch .held { border-color: var(--ink); background: rgba(124, 199, 255, .38); }
+#touchTop { left: var(--l); top: 8px; display: flex; gap: 6px; } #touchTop button, #touchNav button { height: 40px; min-width: 48px; padding: 0 9px; font-size: 13px; font-weight: 600; color: var(--ink); }
+#touchNav { right: var(--r); top: 8px; display: flex; gap: 6px; }
+#lever { left: var(--l); bottom: var(--b); top: 58px; max-height: 420px; margin-top: auto; width: 62px; border-radius: 10px; background: rgba(9, 18, 27, .52); border: 1px solid var(--line); touch-action: none; --p: 0; }
+#lever::before { content: ""; position: absolute; left: 50%; top: 22px; bottom: 22px; width: 8px; margin-left: -4px; border-radius: 4px; background: rgba(0, 0, 0, .5); }
+#lever.wet::after { content: ""; position: absolute; left: 50%; top: 22px; height: calc((100% - 44px) * .16); width: 8px; margin-left: -4px; border-radius: 4px; background: var(--go); }
+#lever i { position: absolute; z-index: 1; left: 4px; right: 4px; height: 44px; bottom: calc((100% - 44px) * var(--p)); display: grid; place-items: center; border-radius: 7px; background: #dfe9ee; color: #0d1820; font: 700 14px/1 system-ui, sans-serif; }
+#lever.burn i { background: var(--go); }
+#touchPad { left: calc(var(--l) + 70px); top: 58px; display: grid; grid-template-columns: repeat(2, calc(var(--u) * 1.16)); grid-auto-rows: var(--u); gap: 6px; }
+#touchPad button { width: 100%; height: 100%; }
+#stick { right: var(--r); bottom: var(--b); width: clamp(140px, 41vh, 200px); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line); background: radial-gradient(circle, rgba(124, 199, 255, .10) 0 30%, rgba(9, 18, 27, .45) 31%); touch-action: none; --x: 0; --y: 0; }
+#stick i { position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; margin: -19%; border-radius: 50%; background: rgba(223, 233, 238, .86); transform: translate(calc(var(--x) * 82%), calc(var(--y) * 82%)); }
+#stick[data-mode=tilt] { opacity: .6; } #stick[data-mode=tilt] i { width: 20%; height: 20%; margin: -10%; transform: translate(calc(var(--x) * 200%), calc(var(--y) * 200%)); }
+#rudder { right: var(--r); bottom: calc(var(--b) + clamp(140px, 41vh, 200px) + 10px); width: clamp(140px, 41vh, 200px); height: 36px; border-radius: 18px; border: 1px solid var(--line); background: rgba(9, 18, 27, .52); touch-action: none; --x: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 11px; color: #c3d3db; }
+#rudder i { position: absolute; left: 50%; top: 4px; width: 44px; height: 26px; margin-left: -22px; border-radius: 13px; background: rgba(223, 233, 238, .86); transform: translateX(calc(var(--x) * 46px)); }
+@media (orientation: portrait) { .touch #turn { position: fixed; z-index: 9; inset: 0; display: grid; place-content: center; text-align: center; gap: 6px; padding: 24px; background: #0a1218; font-size: 20px; font-weight: 700; } .touch #turn p { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="view"></div>
+<canvas id="hud"></canvas>
+
+<header id="bar" class="glass">
+  <select id="aircraft" aria-label="機型"></select>
+  <nav id="spawns" aria-label="快捷出生點"></nav>
+  <div id="tools">
+    <button id="mute" type="button">聲音 開</button>
+    <button id="phone" type="button"><i aria-hidden="true">📱</i> <span>手機連線</span></button>
+    <button id="full" type="button" hidden>全螢幕</button>
+    <button id="openMenu" type="button">設定</button>
+  </div>
+</header>
+
+<nav id="route" class="glass local" aria-label="航線規劃">
+  <label><span>起飛</span><select id="dep" aria-label="起飛機場"></select></label>
+  <label><span>目的地</span><select id="arr" aria-label="目的機場"></select></label>
+  <div id="trip"><span>剩餘<b id="left">—</b></span><span>預計飛行<b id="eta">—</b></span></div>
+  <div id="warp" role="group" aria-label="時間倍速"><button type="button" data-warp="1" aria-pressed="true">1x</button><button type="button" data-warp="4" aria-pressed="false">4x</button><button type="button" data-warp="16" aria-pressed="false">16x</button></div>
+  <button id="ap" type="button" aria-pressed="false">自動駕駛</button>
+  <button id="skip" type="button">跳轉至進場</button>
+</nav>
+<div id="messages" aria-live="polite">
+  <aside id="radio" class="glass" aria-label="塔台無線電" hidden><b id="radioWho"></b><p id="radioText" lang="en"></p><p id="radioZh"></p></aside>
+  <p id="note" class="glass" hidden></p>
+</div>
+
+<section id="cargo" class="glass" aria-label="貨運與空投" hidden>
+  <h2>貨運與空投</h2>
+  <div id="cargoMode" role="group" aria-label="任務"></div>
+  <label id="loadRow"><span>貨物</span><select id="load"></select></label>
+  <label id="zoneRow"><span>目標區</span><select id="zone"></select></label>
+  <p id="cargoNote"></p>
+  <button id="toZone" type="button" class="primary">前往空投區</button>
+</section>
+
+<aside id="data" class="panel glass" aria-label="飛行數據" hidden></aside>
+<aside id="hints" class="panel glass" aria-label="按鍵提示"><table><tbody id="hintRows"></tbody></table></aside>
+
+<section id="start" class="glass" hidden>
+  <h1>擬真飛行模擬器</h1>
+  <p id="about"></p>
+  <p id="leg" hidden></p>
+  <button id="go" type="button" class="primary">開始飛行</button>
+</section>
+
+<section id="crash" class="glass" hidden>
+  <h2>墜毀</h2>
+  <p id="crashText"></p>
+  <div><button id="retry" type="button" class="primary">重新開始</button><button id="toMenu" type="button">設定</button></div>
+</section>
+
+<section id="menu" aria-label="設定" hidden>
+  <h1>設定</h1>
+  <div id="touchSettings" hidden><h2>操控方式</h2><div id="pickStick" class="row"></div><h2 style="margin-top:12px">搖桿上下</h2><div id="pickInvert" class="row"></div></div>
+  <div><h2>音量</h2><div class="slide"><input id="volume" type="range" min="0" max="100" step="5" aria-label="音量"><output id="volumeText"></output></div></div>
+  <div><h2>其他開始位置</h2><div id="pickStart" class="row"></div></div>
+  <div><h2>塔台字幕</h2><div id="pickCaption" class="row"></div></div>
+  <div><h2>起始視角</h2><div id="pickView" class="row"></div></div>
+  <div><h2>峽谷光環離地高度</h2><div id="pickRing" class="row"></div></div>
+  <div><h2>時段</h2><div id="pickTime" class="row"></div></div>
+  <div><h2>畫質</h2><div id="pickQuality" class="row"></div></div>
+  <div class="row"><button id="openKeys" type="button">按鍵、手把與搖桿設定</button></div>
+  <div class="actions"><button id="resume" type="button" class="primary">繼續</button><button id="again" type="button">重新開始</button></div>
+</section>
+
+<section id="keys" role="dialog" aria-label="按鍵、手把與搖桿設定" hidden>
+  <header><h2>操作設定</h2><button type="button" data-reset>恢復預設</button><button type="button" class="primary" data-close>完成</button></header>
+  <p data-note aria-live="polite"></p>
+  <div data-list></div>
+</section>
+
+<section id="phoneBox" role="dialog" aria-label="手機連線" hidden>
+  <header><h2>手機連線</h2><b data-status aria-live="polite"></b><button type="button" data-close>關閉</button></header>
+  <div data-view="ready" class="pair" hidden>
+    <canvas data-qr role="img" aria-label="手機操控頁的 QR Code"></canvas>
+    <div>
+      <p>手機連上同一個 Wi-Fi，用相機掃描。</p>
+      <p class="pin">配對碼 <strong data-pin></strong></p>
+      <p data-nets hidden><label>掃描後打不開？換一個網路<select data-net></select></label></p>
+      <p class="addr">或在手機輸入<br><code data-url></code></p>
+    </div>
+    <p data-secure class="more">手機第一次會顯示「連線不是私人連線」，因為憑證是這台電腦自己產生的。請選「進階」或「顯示詳細資訊」，再選「繼續前往」。手機瀏覽器規定要這種連線才能讀取陀螺儀。只用觸控可改開 <code data-plain></code>。</p>
+  </div>
+  <p data-view="wait" hidden>正在連接本機伺服器。</p>
+  <div data-view="failed" hidden><p>在遊戲資料夾開啟終端機，執行：</p><pre>npm install
+npm start</pre><p>再用 <code>http://localhost:8080</code> 開啟遊戲。</p><button type="button" class="primary" data-again>再試一次</button></div>
+  <p data-view="offline" hidden>請讓電腦連上 Wi-Fi 或網路線，再重新啟動伺服器。</p>
+  <div data-view="cloud" hidden><p>手機要透過家裡的網路直接連到電腦，網頁版做不到。請下載專案檔，解壓縮後在資料夾執行：</p><pre>npm install
+npm start</pre><p>再用電腦開啟 <code>http://localhost:8080</code>。</p></div>
+</section>
+
+<div id="touch" aria-label="觸控操作" hidden>
+  <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
+  <div id="touchNav"><button type="button" data-act="autopilot" data-t="autopilot">自動駕駛</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
+  <div id="lever" data-t="throttle" role="slider" aria-label="油門"><i data-t="percent">0%</i></div>
+  <div id="touchPad">
+    <button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button>
+    <button type="button" data-act="airbrake" data-t="airbrake">減速板<b></b></button><button type="button" data-t="brake"><span>輪煞</span><b></b></button>
+    <button type="button" data-act="camera">視角<b>切換</b></button><button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button>
+    <button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button>
+  </div>
+  <div id="rudder" data-t="yaw" role="slider" aria-label="方向舵"><span>左舵</span><span>右舵</span><i></i></div>
+  <div id="stick" data-t="stick" role="application" aria-label="搖桿"><i></i></div>
+</div>
+<div id="turn">請把手機轉成橫向<p>若畫面沒有跟著轉，請先關閉手機的直向鎖定。</p></div>
+
+<div id="loading"><span id="loadText">載入中</span><i><b id="loadBar"></b></i></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
