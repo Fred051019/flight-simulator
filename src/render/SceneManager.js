@@ -24,14 +24,16 @@ import { AirportTrafficManager } from '../world/AirportTrafficManager.js';
 import { CityScape } from '../world/CityScape.js';
 import { CanyonChallenge } from '../world/CanyonChallenge.js';
 import { CargoRenderer } from '../gameplay/CargoRenderer.js';
+import { LOAD_LEVELS } from './LoadGovernor.js';
 
 export const QUALITY = Object.freeze({
-  mobile: { name: '手機', pixelRatio: 1.15, samples: 0, shadow: 1024, trees: false, bloom: true, clouds: { steps: 40, lightSteps: 2, scale: 0.3 } },
-  low: { name: '低', pixelRatio: 0.75, samples: 0, shadow: 1024, trees: false, bloom: true, clouds: { steps: 60, lightSteps: 3, scale: 0.34 } },
-  medium: { name: '中', pixelRatio: 1, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 96, lightSteps: 4, scale: 0.5 } },
-  high: { name: '高', pixelRatio: 1.5, samples: 4, shadow: 4096, trees: true, bloom: true, clouds: { steps: 140, lightSteps: 5, scale: 0.5 } },
+  mobile: { name: '自動（手機）', pixelRatio: 2, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 72, lightSteps: 3, scale: 0.4 } },
+  low: { name: '低', pixelRatio: 0.75, touchRatio: 1.2, samples: 0, shadow: 1024, trees: false, bloom: true, clouds: { steps: 60, lightSteps: 3, scale: 0.34 } },
+  medium: { name: '中', pixelRatio: 1, touchRatio: 1.75, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 96, lightSteps: 4, scale: 0.5 } },
+  high: { name: '高', pixelRatio: 1.5, touchRatio: 2.5, samples: 4, shadow: 4096, trees: true, bloom: true, clouds: { steps: 140, lightSteps: 5, scale: 0.5 } },
 });
 
+const LITE_CLOUDS = { steps: 40, lightSteps: 2, scale: 0.3 };
 const REBASE_DISTANCE = 2000;
 
 /** 主場景 → 體積雲 → 特效層 */
@@ -111,6 +113,7 @@ export class SceneManager {
     this.cockpit = new CockpitInterior();
 
     this.quality = options.quality ?? 'medium';
+    this.touch = !!options.touch;
     const q = QUALITY[this.quality];
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
     this.scenePass = new ScenePass(this.scene, this.camera, this.atmosphere.clouds, q.samples);
@@ -127,6 +130,7 @@ export class SceneManager {
   setQuality(id) {
     const q = QUALITY[id];
     this.quality = id;
+    this.load = LOAD_LEVELS[0];
     this.scenePass.setSamples(q.samples);
     this.atmosphere.clouds.setQuality(q.clouds);
     this.bloom.enabled = q.bloom;
@@ -137,10 +141,26 @@ export class SceneManager {
     this.resize();
   }
 
+  /** 手機自動畫質：依實際幀數增減負擔，等級見 LoadGovernor.js */
+  setLoad(level) {
+    const lite = level.lite !== this.load.lite;
+    this.load = level;
+    if (lite) {
+      this.atmosphere.clouds.setQuality(level.lite ? LITE_CLOUDS : QUALITY[this.quality].clouds);
+      this.terrain.treesEnabled = QUALITY[this.quality].trees && !level.lite;
+    }
+    this.resize();
+  }
+
+  /** 實際的繪製解析度倍率。手機螢幕像素密，依密度計算，否則放大後會模糊 */
+  get pixelRatio() {
+    const q = QUALITY[this.quality], base = this.touch ? q.touchRatio ?? q.pixelRatio : q.pixelRatio;
+    return Math.min(base, this.touch ? Math.max(devicePixelRatio, 1) : Math.max(devicePixelRatio, 1) * base) * this.load.resolution;
+  }
+
   resize() {
     const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
-    let pr = Math.min(QUALITY[this.quality].pixelRatio, Math.max(devicePixelRatio, 1) * QUALITY[this.quality].pixelRatio);
-    pr *= this.resolution ?? 1;                    // 手機依實際幀數調整，見 main.js 的 govern()
+    const pr = this.pixelRatio;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(pr);

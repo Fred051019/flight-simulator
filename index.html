@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>擬真飛行模擬器</title>
 <meta name="claude:search" content="在瀏覽器試飛的 3D 擬真飛行模擬器。十八款機型：星宇航空 A350-1000 空山金與空山銀、787-9、C-17、C-5M、B-1B、B-2、B-52H、F/A-18E、F-16C、F-15EX、F-35A、F-22、陣風、颱風、獅鷲、SR-72 暗星、F/A-37。運輸機可載貨飛往各機場，或低空空投救援物資。即時合成的引擎、風切、音爆與語音告警，支援鍵盤、手把與飛行搖桿，本機版可用手機當體感搖桿。有鹽湖盆地、紅岩大峽谷、雪山與群島海岸，可沿光環路線挑戰低空穿越峽谷並計時計分。全地球航線模式：桃園、羽田、香港、洛杉磯、甘迺迪、希斯洛、杜拜、愛德華八座機場，含大圓導航、時間倍速、自動駕駛、ILS 進場與塔台語音。">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1218">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -162,7 +162,9 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 /* 手機與平板：飛行中只留觸控元件，選單列移到設定畫面 */
 #touch, #turn { display: none; }
 .touch { --bar: 52px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
-.touch * { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.touch * { -webkit-tap-highlight-color: transparent; touch-action: none; }
+.touch :is(#menu, #menu *, #keys, #keys *, #bar *, #route *) { touch-action: pan-x pan-y; }
+#loadNote { margin: 8px 0 0; font-size: 12px; color: var(--dim); } #loadNote:empty { display: none; }
 .touch #bar, .touch #route { flex-wrap: nowrap; gap: 8px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
 .touch #bar select { flex: 1 1 200px; order: 0; } .touch #spawns { flex: 0 1 auto; } .touch :is(#spawns, #tools) button { padding: 4px 9px; font-size: 13px; min-height: 38px; }
 .touch #route label { flex: 0 1 200px; } .touch #route :is(#warp, #ap, #skip) { display: none; } .touch #trip { order: 0; flex: 1 1 auto; }
@@ -267,7 +269,7 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
   <div><h2>起始視角</h2><div id="pickView" class="row"></div></div>
   <div><h2>峽谷光環離地高度</h2><div id="pickRing" class="row"></div></div>
   <div><h2>時段</h2><div id="pickTime" class="row"></div></div>
-  <div><h2>畫質</h2><div id="pickQuality" class="row"></div></div>
+  <div><h2>畫質</h2><div id="pickQuality" class="row"></div><p id="loadNote"></p></div>
   <div class="row"><button id="openKeys" type="button">按鍵、手把與搖桿設定</button></div>
   <div class="actions"><button id="resume" type="button" class="primary">繼續</button><button id="again" type="button">重新開始</button></div>
 </section>

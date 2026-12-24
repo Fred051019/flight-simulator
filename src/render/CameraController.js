@@ -10,6 +10,8 @@ export const CAMERA_NAMES = Object.freeze({ chase: '追尾', cockpit: '駕駛艙
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+const PINCH_START = 0.18;                        // 兩指距離變化超過 18% 才算縮放手勢
+
 export class CameraController {
   constructor(camera, dom) {
     this.camera = camera;
@@ -34,21 +36,8 @@ export class CameraController {
       if (this.mode === 'orbit') this.orbit.zoom = clamp(this.orbit.zoom * k, 0.45, 14);
       else if (this.mode === 'chase') this.chaseZoom = clamp(this.chaseZoom * k, 0.6, 4);
     };
-    let drag = null, gap = 0;
-    const fingers = new Map();                 // 觸控：雙指縮放
-    dom.addEventListener('pointerdown', (e) => { fingers.set(e.pointerId, e); gap = 0; drag = { x: e.clientX, y: e.clientY }; dom.setPointerCapture(e.pointerId); });
-    dom.addEventListener('pointerup', (e) => { fingers.delete(e.pointerId); drag = null; });
-    dom.addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); drag = null; });
-    dom.addEventListener('pointermove', (e) => {
-      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
-      if (fingers.size > 1) {
-        const [a, b] = fingers.values(), d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-        if (gap && d) zoom(gap / d);
-        gap = d; return;
-      }
-      if (!drag) return;
-      const dx = (e.clientX - drag.x) * 0.005, dy = (e.clientY - drag.y) * 0.005;
-      drag = { x: e.clientX, y: e.clientY };
+    const turn = (px, py) => {
+      const dx = px * 0.005, dy = py * 0.005;
       if (this.mode === 'cockpit') {
         this.look.yaw = clamp(this.look.yaw + dx, -2.7, 2.7);
         this.look.pitch = clamp(this.look.pitch + dy, -1.25, 1.35);
@@ -57,6 +46,31 @@ export class CameraController {
         this.orbit.yaw -= dx;
         this.orbit.pitch = clamp(this.orbit.pitch + dy, -1.45, 1.45);
       }
+    };
+    // 拖曳轉動視角；雙指同方向移動也是轉動，兩指距離明顯改變才拉近拉遠
+    const fingers = new Map();
+    let last = null, spread = 0, pinching = false;
+    const middle = () => { let x = 0, y = 0; for (const f of fingers.values()) { x += f.x; y += f.y; } return { x: x / fingers.size, y: y / fingers.size }; };
+    const gap = () => { const [a, b] = fingers.values(); return Math.hypot(a.x - b.x, a.y - b.y); };
+    const reset = () => { last = fingers.size ? middle() : null; spread = fingers.size > 1 ? gap() : 0; pinching = false; };
+    const lift = (e) => { if (fingers.delete(e.pointerId)) reset(); };
+    dom.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary && e.pointerType !== 'touch') fingers.clear();
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); reset();
+      dom.setPointerCapture(e.pointerId);
+    });
+    for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) dom.addEventListener(k, lift);
+    dom.addEventListener('pointermove', (e) => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const m = middle();
+      if (fingers.size > 1) {
+        const d = gap();
+        if (!pinching && Math.abs(d / spread - 1) > PINCH_START) { pinching = true; spread = d; }
+        if (pinching && d > 0) { zoom(spread / d); spread = d; last = m; return; }
+      }
+      turn(m.x - last.x, m.y - last.y);
+      last = m;
     });
     dom.addEventListener('dblclick', () => { this.look.yaw = 0; this.look.pitch = this.cockpit?.look ?? 0; });
     dom.addEventListener('wheel', (e) => {

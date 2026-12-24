@@ -28,6 +28,7 @@ import { Autopilot, cruiseMach } from './flight/Autopilot.js';
 import { AtcController, RadioVoice } from './audio/ATCSystem.js';
 import { SPAWNS, airdropInit, carryOver, prepareSpawn } from './flight/spawns.js';
 import { SceneManager, QUALITY } from './render/SceneManager.js';
+import { LoadGovernor, LOAD_LEVELS } from './render/LoadGovernor.js';
 import { TIMES_OF_DAY } from './render/AtmosphereSky.js';
 import { FlightAudioEngine } from './audio/FlightAudioEngine.js';
 import { ACTIONS, Bindings } from './input/bindings.js';
@@ -368,7 +369,12 @@ function show(state) {
   if (state !== 'flying') radio.stop();
 }
 
-function openMenu() { app.back = app.state; show('menu'); $('resume').focus({ preventScroll: true }); }
+/** 設定畫面顯示目前的解析度與幀數，方便回報手機效能 */
+function showLoad() {
+  const s = app.scene.renderer.domElement;
+  $('loadNote').textContent = TOUCH ? `目前 ${s.width} × ${s.height}${load.fps ? `，約 ${load.fps} fps` : ''}` : '';
+}
+function openMenu() { app.back = app.state; showLoad(); show('menu'); $('resume').focus({ preventScroll: true }); }
 function resume() { show(app.started ? 'flying' : 'ready'); document.activeElement?.blur?.(); }
 
 /**
@@ -498,7 +504,7 @@ function buildUI() {
   pills('pickRing', RINGS, 'ring', (k) => setRing(k));
   setRing(choice.ring);
   pills('pickTime', TIMES_OF_DAY, 'time', (k) => app.scene.atmosphere.setTimeOfDay(k));
-  pills('pickQuality', QUALITY, 'quality', (k) => app.scene.setQuality(k));
+  pills('pickQuality', QUALITY, 'quality', (k) => { app.scene.setQuality(k); load.level = load.best = 0; showLoad(); });
   for (const [k, v] of Object.entries(CARGO_MODES)) { const b = el('button', v.name, { type: 'button' }); b.dataset.key = k; b.addEventListener('click', () => { b.blur(); changeCargo('cargo', k); }); $('cargoMode').append(b); }
   $('zone').append(...Object.values(DROP_ZONES).map((z) => new Option(z.name, z.id)));
   $('load').addEventListener('change', (e) => { e.target.blur(); changeCargo('load', Number(e.target.value)); });
@@ -535,6 +541,9 @@ function buildUI() {
 /** 觸控裝置：操作元件、操控方式設定、橫向與暫停 */
 function buildTouch() {
   document.body.classList.add('touch');
+  // iPhone 會忽略 viewport 的縮放限制，手勢要另外攔下，否則雙指或連點會放大整個網頁
+  for (const k of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(k, (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || !e.target.closest?.('#menu, #keys, input, select')) e.preventDefault(); }, { passive: false });
   $('touch').hidden = false; $('touchSettings').hidden = false; $('phone').hidden = true;
   input.touch = new TouchControls({ root: $('touch'), store, tip: (s) => toast(s, 3200), press: (id) => {
     if (id === 'menu') { actions.menu(); return; }
@@ -652,16 +661,13 @@ export function frame(dt) {
 }
 
 /** 連續低於 24 fps 時自動降一級畫質；使用者自選後不再介入 */
-const governor = { slow: 0, fps: 60, wait: 3 };
+const governor = { slow: 0, fps: 60 };
+const load = new LoadGovernor();                              // 手機：依實際幀數調整負擔
 function govern(dt) {
   governor.fps += (1 / Math.max(dt, 1e-3) - governor.fps) * 0.05;
-  if (TOUCH) {                                                // 手機：以解析度換取流暢，每次調整至少間隔 3 秒
-    if (app.state !== 'flying' || document.hidden) { governor.wait = 3; return; }
-    if ((governor.wait -= dt) > 0) return;
-    const now = app.scene.resolution ?? 1, next = governor.fps < 27 ? Math.max(0.55, now * 0.85) : governor.fps > 54 && !governor.dropped ? Math.min(1, now * 1.1) : now;
-    governor.wait = 3;
-    if (next < now) governor.dropped = true;
-    if (Math.abs(next - now) > 0.01) { app.scene.resolution = next; app.scene.resize(); }
+  if (TOUCH) {
+    if (app.state !== 'flying' || document.hidden) load.restart();
+    else if (load.update(dt) && choice.quality === 'mobile') app.scene.setLoad(LOAD_LEVELS[load.level]);
     return;
   }
   if (app.state !== 'flying' || document.hidden || store.get('quality', '')) return;
@@ -680,7 +686,7 @@ async function boot() {
   progress('準備場景', 0.05);
   await new Promise((r) => setTimeout(r, 30));
   try {
-    app.scene = new SceneManager($('view'), { quality: choice.quality });
+    app.scene = new SceneManager($('view'), { quality: choice.quality, touch: TOUCH });
   } catch (e) {
     $('loadText').textContent = '無法啟動 3D 畫面：這個瀏覽器或顯示卡不支援 WebGL 2。請改用最新版 Chrome 或 Edge，並開啟硬體加速。';
     console.error(e);
@@ -704,5 +710,5 @@ async function boot() {
   });
 }
 
-window.flightSim = { app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, ACTIONS };
+window.flightSim = { app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, load, ACTIONS };
 boot();
