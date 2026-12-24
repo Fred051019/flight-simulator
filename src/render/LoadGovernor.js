@@ -12,30 +12,36 @@ export const LOAD_LEVELS = Object.freeze([
   { resolution: 0.6, lite: true },
 ]);
 
-const WINDOW = 1.5, SLOW = 1 / 28, VERY_SLOW = 1 / 18, FAST = 1 / 50, SETTLE = 2;
+const WINDOW = 1.5, SLOW = 1 / 28, VERY_SLOW = 1 / 18, SMOOTH = 1 / 45, FAST = 1 / 54, SETTLE = 2;
+const COMFORT = 3;                              // 只為了更順而降級時，最多降到這一級
 
 export class LoadGovernor {
   /** @param {number} [level] 上次記住的等級 */
-  constructor(level = 0) { this.level = this.best = Math.min(Math.max(level | 0, 0), LOAD_LEVELS.length - 1); this.fps = 0; this.restart(); }
+  constructor(level = 0) { this.level = this.best = Math.min(Math.max(level | 0, 0), LOAD_LEVELS.length - 1); this.fps = 0; this.restart(); this.reset(); }
 
   /** 暫停、切換機場之後重新計時 */
   restart() { this.times = []; this.elapsed = 0; this.settle = SETTLE; this.slow = this.fast = 0; }
+  /** 玩家重選畫質後重新判斷 */
+  reset() { this.capped = false; this.probe = null; }
+
+  _to(level) { this.level = this.best = level; this.slow = 0; this.settle = 0.6; return true; }
 
   /** @param {number} dt 秒 @returns {boolean} 等級是否改變 */
   update(dt) {
     if (this.settle > 0) { this.settle -= dt; return false; }
     this.times.push(dt); this.elapsed += dt;
     if (this.elapsed < WINDOW) return false;
-    const mid = this.times.sort((a, b) => a - b)[this.times.length >> 1], last = LOAD_LEVELS.length - 1;
+    const mid = this.times.sort((a, b) => a - b)[this.times.length >> 1], last = LOAD_LEVELS.length - 1, { level } = this;
     this.times = []; this.elapsed = 0; this.fps = Math.round(1 / mid);
-    this.slow = mid > SLOW ? this.slow + 1 : 0;
+    this.slow = mid > SMOOTH ? this.slow + 1 : 0;
     this.fast = mid < FAST ? this.fast + 1 : 0;
-    if (this.level < last && (mid > VERY_SLOW || this.slow >= 2)) {
-      this.level = this.best = Math.min(last, this.level + (mid > VERY_SLOW ? 2 : 1));
-      this.slow = 0; this.settle = 0.6;
-      return true;
-    }
-    if (this.fast >= 8 && this.level > this.best) { this.level--; this.fast = 0; return true; }
+    // 試降之後沒有變快：瓶頸不在畫質（多半是系統鎖幀），退回原本的等級
+    const { probe } = this; this.probe = null;
+    if (probe && mid > probe.mid * 0.92 && mid <= SLOW) { this.capped = true; return this._to(probe.level); }
+    if (level < last && mid > VERY_SLOW) return this._to(Math.min(last, level + 2));
+    if (level < last && mid > SLOW && this.slow >= 2) return this._to(level + 1);
+    if (level < COMFORT && mid > SMOOTH && mid <= SLOW && this.slow >= 2 && !this.capped) { this.probe = { mid, level }; return this._to(level + 1); }
+    if (this.fast >= 8 && level > this.best) { this.level--; this.fast = 0; return true; }
     return false;
   }
 }

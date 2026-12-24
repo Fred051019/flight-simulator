@@ -29,6 +29,7 @@ import { AtcController, RadioVoice } from './audio/ATCSystem.js';
 import { SPAWNS, airdropInit, carryOver, prepareSpawn } from './flight/spawns.js';
 import { SceneManager, QUALITY } from './render/SceneManager.js';
 import { LoadGovernor, LOAD_LEVELS } from './render/LoadGovernor.js';
+import { FrameQueue } from './render/FrameQueue.js';
 import { TIMES_OF_DAY } from './render/AtmosphereSky.js';
 import { FlightAudioEngine } from './audio/FlightAudioEngine.js';
 import { ACTIONS, Bindings } from './input/bindings.js';
@@ -505,7 +506,7 @@ function buildUI() {
   pills('pickRing', RINGS, 'ring', (k) => setRing(k));
   setRing(choice.ring);
   pills('pickTime', TIMES_OF_DAY, 'time', (k) => app.scene.atmosphere.setTimeOfDay(k));
-  pills('pickQuality', QUALITY, 'quality', (k) => { app.scene.setQuality(k); load.level = load.best = 0; store.set('load', 0); showLoad(); });
+  pills('pickQuality', QUALITY, 'quality', (k) => { app.scene.setQuality(k); load.level = load.best = 0; load.reset(); store.set('load', 0); showLoad(); });
   for (const [k, v] of Object.entries(CARGO_MODES)) { const b = el('button', v.name, { type: 'button' }); b.dataset.key = k; b.addEventListener('click', () => { b.blur(); changeCargo('cargo', k); }); $('cargoMode').append(b); }
   $('zone').append(...Object.values(DROP_ZONES).map((z) => new Option(z.name, z.id)));
   $('load').addEventListener('change', (e) => { e.target.blur(); changeCargo('load', Number(e.target.value)); });
@@ -705,10 +706,13 @@ async function boot() {
   show('ready');
   if (window.__manual) return;                                // 測試時由外部逐幀推進
   let last = performance.now();
+  const queue = TOUCH ? new FrameQueue(app.scene.renderer.getContext()) : null;
   app.scene.renderer.setAnimationLoop((now) => {
+    if (queue?.busy(now)) return;                             // 顯示卡還有兩幀沒畫完：先等，手指的動作才不會排在後面
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
     frame(dt);
+    queue?.mark(now);
     govern(dt);
   });
 }

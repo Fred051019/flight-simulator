@@ -120,6 +120,7 @@ export class SceneManager {
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
     this.scenePass = new ScenePass(this.scene, this.camera, this.atmosphere.clouds, q.samples);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.30, 0.5, 3.0);
+    if (this.touch) { const set = this.bloom.setSize.bind(this.bloom); this.bloom.setSize = (w, h) => set(w / 2, h / 2); }   // 光暈本來就模糊，手機用一半解析度
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -242,6 +243,21 @@ export class SceneManager {
     this.cameraController.update(0.001, this.aircraft, sim.telemetry, this.spec, this._groundAt);
     this._updateEye();
     await this.terrain.prewarm(this.eye, this.origin, this.camera, onProgress);
+    this.warmUp(sim);
+  }
+
+  /** 載入畫面期間朝四周各畫一次：著色器與模型先備妥，飛行中第一次轉過去才不會停頓 */
+  warmUp(sim) {
+    this.update(sim, 0, 0);
+    this.terrain.showAll();
+    const r = this.renderer, eye = (this._warmEye ??= new THREE.PerspectiveCamera(100, 1, 0.1, 1.2e6)), size = (this._warmTarget ??= new THREE.WebGLRenderTarget(64, 64, { type: THREE.HalfFloatType }));
+    eye.position.copy(this.camera.position);
+    r.setRenderTarget(size);
+    for (let i = 0; i < 4; i++) {
+      eye.rotation.set(0, (i * Math.PI) / 2, 0); eye.updateMatrixWorld(true);
+      for (const layer of [0, FX_LAYER]) { eye.layers.set(layer); r.render(this.scene, eye); }
+    }
+    r.setRenderTarget(null);
   }
 
   _updateEye() {

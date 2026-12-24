@@ -58,7 +58,7 @@ class Chunk {
   /** 換上算好的頂點，回傳換下來的陣列供重複使用 */
   fill(data, min, max) {
     const g = this.geometry.attributes, old = this.data;
-    this.data = data; this.min = min; this.max = max;
+    this.data = data; this.min = min; this.max = max; this.uploaded = false;
     for (const [name, k] of [['position', 'pos'], ['normal', 'nor'], ['aMorph', 'mor'], ['aSurf', 'surf'], ['aRiver', 'riv'], ['aGeo', 'geo']]) { g[name].array = data[k]; g[name].needsUpdate = true; }
     return old;
   }
@@ -730,6 +730,7 @@ export class TerrainSystem {
     this._mat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._mat);
     const show = new Set(this.visible);
+    let ahead = 2;                             // 視野外的新區塊每幀先送兩塊到顯示卡，轉動視角時才不會一次送一大批
     for (const c of this._shown ?? []) if (!show.has(c)) this.group.remove(c.mesh);
     for (const c of this.visible) {
       const m = c.mesh;
@@ -742,7 +743,8 @@ export class TerrainSystem {
       const lo = c.min - (far * far) / (2 * EARTH_RADIUS), hi = c.max - (near * near) / (2 * EARTH_RADIUS);
       this._sphere.center.set(x + h, (lo + hi) / 2, z + h);
       this._sphere.radius = Math.hypot(h * 1.42, (hi - lo) / 2) + 50;
-      m.visible = this._frustum.intersectsSphere(this._sphere);
+      m.visible = this._frustum.intersectsSphere(this._sphere) || (!c.uploaded && ahead-- > 0);
+      if (m.visible) c.uploaded = true;
     }
     this._shown = show;
 
@@ -751,6 +753,9 @@ export class TerrainSystem {
     const low = this.treesEnabled && eye.y < 2600;
     this.trees.update(eye, origin, low);
   }
+
+  /** 下一次繪製時不分方向畫出所有區塊，供 SceneManager.warmUp() 預先上傳 */
+  showAll() { for (const c of this.visible) { c.mesh.visible = true; c.uploaded = true; } }
 
   /** 進場前一次生成視野內所有區塊；onProgress(0~1) */
   async prewarm(eye, origin, camera, onProgress) {

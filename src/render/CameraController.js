@@ -20,13 +20,16 @@ export class CameraController {
     this.orbit = { yaw: 0.7, pitch: 0.18, zoom: 1.35 };
     this.look = { yaw: 0, pitch: 0 };           // 座艙轉頭
     this.chaseZoom = 1;
+    this.spin = { x: 0, y: 0 };                 // 放開手指後的滑行速度（像素／秒）
+    this.turning = false;
+    this.ease = 0;                              // 由追尾切到環繞時的銜接（1 → 0）
     this.trauma = 0;
     this.time = 0;
     this.surge = 0;
     this.gLag = 1;
     this.rush = 0;                              // 貼地速度感 0~1
     this.burner = 0;
-    this._v = new THREE.Vector3(); this._u = new THREE.Vector3(); this._t = new THREE.Vector3();
+    this._v = new THREE.Vector3(); this._offset = new THREE.Vector3(0, 0, 1); this._size = 1; this._start = new THREE.Quaternion(); this._u = new THREE.Vector3(); this._t = new THREE.Vector3();
     this._q = new THREE.Quaternion(); this._e = new THREE.Euler(0, 0, 0, 'YXZ'); this._m = new THREE.Matrix4();
     this._bind(dom);
   }
@@ -36,27 +39,34 @@ export class CameraController {
       if (this.mode === 'orbit') this.orbit.zoom = clamp(this.orbit.zoom * k, 0.45, 14);
       else if (this.mode === 'chase') this.chaseZoom = clamp(this.chaseZoom * k, 0.6, 4);
     };
-    const turn = (px, py) => {
-      const dx = px * 0.005, dy = py * 0.005;
+    const turn = (this._turn = (px, py) => {
+      const dx = px * 0.0055, dy = py * 0.0055;
       if (this.mode === 'cockpit') {
         this.look.yaw = clamp(this.look.yaw + dx, -2.7, 2.7);
         this.look.pitch = clamp(this.look.pitch + dy, -1.25, 1.35);
       } else {
-        if (this.mode === 'chase') this.setMode('orbit');
+        if (this.mode === 'chase') this._leaveChase();
         this.orbit.yaw -= dx;
         this.orbit.pitch = clamp(this.orbit.pitch + dy, -1.45, 1.45);
       }
-    };
+    });
     // 拖曳轉動視角；雙指同方向移動也是轉動，兩指距離明顯改變才拉近拉遠
     const fingers = new Map();
     let last = null, spread = 0, pinching = false;
     const middle = () => { let x = 0, y = 0; for (const f of fingers.values()) { x += f.x; y += f.y; } return { x: x / fingers.size, y: y / fingers.size }; };
     const gap = () => { const [a, b] = fingers.values(); return Math.hypot(a.x - b.x, a.y - b.y); };
+    let at = 0;
     const reset = () => { last = fingers.size ? middle() : null; spread = fingers.size > 1 ? gap() : 0; pinching = false; };
-    const lift = (e) => { if (fingers.delete(e.pointerId)) reset(); };
+    const lift = (e) => {
+      if (!fingers.delete(e.pointerId)) return;
+      reset();
+      this.turning = fingers.size > 0;
+      if (this.turning || e.timeStamp - at > 60) this.spin.x = this.spin.y = 0;     // 停住之後才放開：不滑行
+    };
     dom.addEventListener('pointerdown', (e) => {
       if (e.isPrimary && e.pointerType !== 'touch') fingers.clear();
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); reset();
+      this.turning = true; this.spin.x = this.spin.y = 0; at = e.timeStamp;
       dom.setPointerCapture(e.pointerId);
     });
     for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) dom.addEventListener(k, lift);
@@ -69,7 +79,10 @@ export class CameraController {
         if (!pinching && Math.abs(d / spread - 1) > PINCH_START) { pinching = true; spread = d; }
         if (pinching && d > 0) { zoom(spread / d); spread = d; last = m; return; }
       }
-      turn(m.x - last.x, m.y - last.y);
+      const px = m.x - last.x, py = m.y - last.y, s = Math.max((e.timeStamp - at) / 1000, 0.004), k = Math.min(1, s * 25);
+      at = e.timeStamp;
+      this.spin.x += (px / s - this.spin.x) * k; this.spin.y += (py / s - this.spin.y) * k;
+      turn(px, py);
       last = m;
     });
     dom.addEventListener('dblclick', () => { this.look.yaw = 0; this.look.pitch = this.cockpit?.look ?? 0; });
@@ -79,7 +92,16 @@ export class CameraController {
     }, { passive: false });
   }
 
+  /** 由追尾開始拖曳：從目前的位置與方向接續成環繞，畫面不跳 */
+  _leaveChase() {
+    const o = this._offset, d = o.length() || 1;
+    this.setMode('orbit');
+    this.orbit.yaw = Math.atan2(o.x, o.z); this.orbit.pitch = Math.asin(clamp(o.y / d, -0.99, 0.99)); this.orbit.zoom = clamp(d / this._size, 0.45, 14);
+    this._start.copy(this.camera.quaternion); this.ease = 1;
+  }
+
   setMode(mode) {
+    this.spin.x = this.spin.y = 0; this.ease = 0;
     this.mode = mode;
     this.look.yaw = 0;
     this.look.pitch = mode === 'cockpit' ? this.cockpit?.look ?? 0 : 0;
@@ -103,6 +125,10 @@ export class CameraController {
   update(dt, aircraft, telemetry, spec, groundAt) {
     const cam = this.camera, t = telemetry, p = aircraft.position, V = this._v;
     this.time += dt;
+    if (!this.turning && Math.abs(this.spin.x) + Math.abs(this.spin.y) > 4) {
+      this._turn(this.spin.x * dt, this.spin.y * dt);
+      const k = Math.exp(-dt * 6); this.spin.x *= k; this.spin.y *= k;
+    }
     this.gLag += (t.nz - this.gLag) * Math.min(1, dt * 5);
     this.surge += (clamp(t.nx, -2, 4) - this.surge) * Math.min(1, dt * 2.5);
     // 貼地：離地越低、地速越高越強；點燃後燃器的瞬間另給一次推背震動
@@ -125,6 +151,7 @@ export class CameraController {
       cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(p);
       cam.position.y = Math.max(cam.position.y, groundAt(cam.position.x, cam.position.z) + 1);
       cam.quaternion.setFromRotationMatrix(this._m.lookAt(cam.position, p, this._u.set(0, 1, 0)));
+      if (this.ease > 0) { cam.quaternion.slerp(this._start, this.ease * this.ease * (3 - 2 * this.ease)); this.ease = Math.max(0, this.ease - dt * 4); }
       this.frame.slerp(aircraft.quaternion, 1 - Math.exp(-dt * 4));
       fov = 50;
     } else {
@@ -135,6 +162,7 @@ export class CameraController {
       this._t.set(0, d * 0.06, -d * 1.2).applyQuaternion(this.frame).add(p);
       this._u.set(0, 1, 0).applyQuaternion(this.frame);
       cam.quaternion.setFromRotationMatrix(this._m.lookAt(cam.position, this._t, this._u));
+      this._offset.copy(cam.position).sub(p); this._size = spec.chase;
       fov += clamp(t.tas * 0.022, 0, 9) + clamp(t.mach - 1, 0, 9) * 0.8 + 8 * this.rush + 7 * t.afterburner;
     }
 
