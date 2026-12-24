@@ -45,25 +45,23 @@ export class CockpitHUD {
   draw(t, view) {
     this.clear();
     const { c, w, h } = this, k = view.touch ? Math.max(0.6, Math.min(1.1, w / 1080, h / 460)) : Math.max(0.78, Math.min(1.15, h / 820)), top = view.top ?? 0;
-    c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = 4; c.lineJoin = 'round';
+    c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = view.touch ? 0 : 4; c.lineJoin = 'round';
     this.rate(t);
     if (view.nav?.active && view.guiding) this.approachBoxes(view);
     if (view.mode === 'cockpit') this.headUp(t, view);
     if (view.overlay) {
-      if (view.touch) {                       // 觸控：儀表集中在下方中央，兩側留給手指
-        if (view.mode !== 'cockpit') this.attitude(t, w / 2, h - 62 * k, 46 * k);
-        this.speed(t, w / 2 - 88 * k, h - 92 * k, k); this.altitude(t, w / 2 + 68 * k, h - 92 * k, k);
-      } else {
-      if (view.mode !== 'cockpit') this.attitude(t, w / 2, h - 92 * k, 58 * k);
-      this.speed(t, w * 0.5 - Math.min(w * 0.33, 430), h * 0.47, k);
-      this.altitude(t, w * 0.5 + Math.min(w * 0.33, 430), h * 0.47, k);
+      if (view.touch) this.strip(t, w / 2, view.nav?.active);
+      else {
+        if (view.mode !== 'cockpit') this.attitude(t, w / 2, h - 92 * k, 58 * k);
+        this.speed(t, w * 0.5 - Math.min(w * 0.33, 430), h * 0.47, k);
+        this.altitude(t, w * 0.5 + Math.min(w * 0.33, 430), h * 0.47, k);
       }
     }
-    if (view.overlay || view.nav?.active) this.heading(t, w / 2, top + 26 * k, k, view.nav);
+    if (view.overlay || view.nav?.active) this.heading(t, w / 2, top + (view.touch ? 19 : 26) * k, k, view.nav, view.touch ? 118 : 210);
     // 觸控的座艙視角：面板放到下方，讓出抬頭顯示器
-    const low = view.touch && view.mode === 'cockpit' ? h - 132 * k : 0;
-    if (view.challenge) this.challenge(t, view, view.touch || 26, low || top + (view.touch ? 104 : 40) * k, k);
-    if (view.cargo?.active && !t.onGround) this.cargo(t, view, view.touch || 26, low || top + (view.touch ? 104 : view.challenge?.result.state === 'idle' ? 40 : 196) * k, k);
+    const low = view.touch && view.mode === 'cockpit' ? h - 132 * k : 0, side = !view.touch ? 26 : view.mode === 'cockpit' ? 186 : 104, below = view.touch ? 78 : top + 40 * k;
+    if (view.challenge) this.challenge(t, view, side, low || below, k);
+    if (view.cargo?.active && !t.onGround) this.cargo(t, view, side, low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
     this.warnings(t, view, w / 2, Math.max(h * 0.24, top + 122 * k), k);
     c.shadowBlur = 0;
   }
@@ -146,7 +144,7 @@ export class CockpitHUD {
     if (!quad || (!nose && !helmet) || quad.some((p) => p.behind)) return;
     const { c, h } = this, f = (h / 2) * camera.projectionMatrix.elements[5], G = '#6dffa8';
     const xs = quad.map((p) => p.x), ys = quad.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), u = (y1 - y0) / 100, cx = helmet ? (x0 + x1) / 2 : nose.x;
-    c.save(); c.shadowColor = 'rgba(0,20,10,.75)'; c.shadowBlur = 3;
+    c.save(); if (c.shadowBlur) { c.shadowColor = 'rgba(0,20,10,.75)'; c.shadowBlur = 3; }
     c.beginPath(); quad.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.clip();
     if (nose) this.ladder(t, f, nose, G, u * (helmet ? 4.5 : 7.5), (x1 - x0) * (helmet ? 0.7 : 1));
     const s = Math.max(9, Math.min(u * (helmet ? 5 : 9), (x1 - x0) * 0.065)), L = x0 + (x1 - x0) * 0.04, R = x1 - (x1 - x0) * 0.04, y = y0 + (y1 - y0) * 0.36;
@@ -238,8 +236,8 @@ export class CockpitHUD {
     this.text(`${nav.arr.id}　${Math.round(s.distance).toLocaleString('en')} NM　方位 ${String(Math.round(s.bearing) % 360).padStart(3, '0')}°`, x, y + 58 * k, 13 * k, ROUTE, 'center', 600);
   }
 
-  heading(t, x, y, k, nav) {
-    const c = this.c, W = 210 * k, px = 4.2 * k;
+  heading(t, x, y, k, nav, half = 210) {
+    const c = this.c, W = half * k, px = 4.2 * k;
     if (nav?.active) this.plate(x - W, y - 20 * k, W * 2, 86 * k);
     c.save(); c.beginPath(); c.rect(x - W, y - 20 * k, W * 2, 60 * k); c.clip();
     c.strokeStyle = INK; c.lineWidth = 1.4;
@@ -256,6 +254,17 @@ export class CockpitHUD {
 
   /** 讀數底襯，亮背景下仍清楚 */
   plate(x, y, w, h) { const c = this.c; c.save(); c.shadowBlur = 0; c.fillStyle = 'rgba(6,16,22,.40)'; c.beginPath(); c.roundRect(x, y, w, h, 8); c.fill(); c.restore(); }
+
+  /** 觸控：速度與高度排在航向帶兩側，畫面中央與下方全部留給飛機 */
+  strip(t, x, route) {
+    const L = x - 104, R = x + 104, vs = t.verticalSpeed;
+    this.plate(L - 92, 5, 98, 44); this.plate(R - 6, 5, 98, 44);
+    this.text(`${Math.round(t.eas * KT)} kt`, L, 25, 18, t.warnings.overspeed ? WARN : INK, 'right', 700);
+    this.text(`M ${t.mach.toFixed(2)}`, L, 42, 12, INK, 'right', 600);
+    this.text(`${Math.round(t.altitude * FT).toLocaleString()} ft`, R, 25, 18, INK, 'left', 700);
+    this.text(t.agl < 1500 ? `離地 ${Math.max(0, Math.round(t.agl))} m` : `升降 ${vs >= 0 ? '+' : '−'}${Math.abs(vs).toFixed(0)} m/s`, R, 42, 12, t.agl < 60 && vs < -6 ? CAUTION : INK, 'left', 600);
+    if (!route) this.plate(x - 94, 5, 188, 44);
+  }
 
   speed(t, x, y, k) {
     this.plate(x - 172 * k, y - 42 * k, 204 * k, 128 * k);

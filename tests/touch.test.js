@@ -23,12 +23,14 @@ test('觸控裝置判斷：滑鼠電腦不受影響，網址可強制指定', ()
   assert.equal(at('?touch=0', 5, true), false);
 });
 
-test('手機自動畫質：短暫停頓不降級，持續太慢才降，太慢過的等級不再回去', () => {
+test('手機自動畫質：短暫停頓不降級，太慢很快就降，太慢過的等級不再回去', () => {
   const g = new LoadGovernor(), run = (dt, s) => { for (let t = 0; t < s; t += dt) g.update(dt); };
   for (let i = 0; i < 20; i++) { run(1 / 60, 2); g.update(0.1); g.update(0.1); }
   assert.equal(g.level, 0);
   run(1 / 30, 60); assert.equal(g.level, 0);                   // 省電模式鎖 30 fps 不算太慢
-  run(1 / 20, 13); assert.equal(g.level, 1);
+  run(1 / 24, 4.6); assert.equal(g.level, 1);
   run(1 / 60, 60); assert.equal(g.level, 1);
-  run(1 / 15, 200); assert.equal(g.level, LOAD_LEVELS.length - 1);
+  run(1 / 10, 3.2); assert.ok(g.level >= 3);                   // 很慢：數秒內降到位
+  run(1 / 10, 60); assert.equal(g.level, LOAD_LEVELS.length - 1);
+  assert.equal(new LoadGovernor(3).level, 3); assert.equal(new LoadGovernor('x').level, 0);
 });

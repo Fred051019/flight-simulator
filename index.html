@@ -180,27 +180,34 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 .touch #start { padding: 12px 24px; bottom: max(12px, env(safe-area-inset-bottom)); } .touch #start h1 { font-size: 22px; } .touch #start p { margin: 2px 0 8px; font-size: 14px; }
 .touch #cargo { left: max(10px, env(safe-area-inset-left)); padding: 10px 12px; gap: 6px; width: 270px; font-size: 13px; }
 .touch #crash { top: 18%; }
-.touch #messages { top: 58px; bottom: auto; right: calc(12px + env(safe-area-inset-right)); width: min(230px, 28vw); } .touch #messages > * { font-size: 12px; padding: 5px 9px; }
-#touch { position: fixed; z-index: 2; inset: 0; pointer-events: none; --u: clamp(44px, 12.4vh, 58px); --l: calc(10px + env(safe-area-inset-left)); --r: calc(12px + env(safe-area-inset-right)); --b: calc(10px + env(safe-area-inset-bottom)); }
-#touch > * { position: absolute; pointer-events: auto; }
-#touch button { font-size: 11px; line-height: 1.25; padding: 0 4px; min-height: 0; border-radius: 8px; background: rgba(9, 18, 27, .52); color: #c3d3db; text-shadow: 0 1px 3px #000; white-space: nowrap; }
-#touch button b { display: block; font-size: 13px; color: var(--ink); }
+.touch .glass { backdrop-filter: none; background: rgba(9, 18, 27, .72); } .touch #menu { backdrop-filter: none; background: rgba(12, 21, 31, .97); }
+.touch #messages { top: 104px; bottom: auto; right: calc(12px + env(safe-area-inset-right)); width: min(230px, 28vw); } .touch #messages > * { font-size: 12px; padding: 5px 9px; }
+/* 左手：油門與方向舵；右手：只有搖桿。--s 為玩家選的按鍵大小 */
+#touch { position: fixed; z-index: 2; inset: 0; pointer-events: none; --s: 1; --l: calc(8px + env(safe-area-inset-left)); --r: calc(10px + env(safe-area-inset-right)); --b: calc(8px + env(safe-area-inset-bottom)); }
+#touch[data-size=s] { --s: .86; } #touch[data-size=l] { --s: 1.2; }
+#touch > * { position: absolute; pointer-events: auto; transition: opacity .4s; }
+#touch.idle > * { opacity: .55; }
+#touch button { font-size: calc(10px * var(--s)); line-height: 1.2; padding: 0 3px; height: calc(40px * var(--s)); min-height: 0; min-width: calc(47px * var(--s)); border-radius: 9px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(9, 18, 27, .32); color: #d5e1e7; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+#touch button b { display: block; font-size: calc(12px * var(--s)); color: var(--ink); }
 #touch button[aria-pressed=true] { background: rgba(124, 199, 255, .30); border-color: var(--live); }
-#touch button:active, #touch .held { border-color: var(--ink); background: rgba(124, 199, 255, .38); }
-#touchTop { left: var(--l); top: 8px; display: flex; gap: 6px; } #touchTop button, #touchNav button { height: 40px; min-width: 48px; padding: 0 9px; font-size: 13px; font-weight: 600; color: var(--ink); }
-#touchNav { right: var(--r); top: 8px; display: flex; gap: 6px; }
-#lever { left: var(--l); bottom: var(--b); top: 58px; max-height: 420px; margin-top: auto; width: 62px; border-radius: 10px; background: rgba(9, 18, 27, .52); border: 1px solid var(--line); touch-action: none; --p: 0; }
-#lever::before { content: ""; position: absolute; left: 50%; top: 22px; bottom: 22px; width: 8px; margin-left: -4px; border-radius: 4px; background: rgba(0, 0, 0, .5); }
-#lever.wet::after { content: ""; position: absolute; left: 50%; top: 22px; height: calc((100% - 44px) * .16); width: 8px; margin-left: -4px; border-radius: 4px; background: var(--go); }
-#lever i { position: absolute; z-index: 1; left: 4px; right: 4px; height: 44px; bottom: calc((100% - 44px) * var(--p)); display: grid; place-items: center; border-radius: 7px; background: #dfe9ee; color: #0d1820; font: 700 14px/1 system-ui, sans-serif; }
+#touch button.held { border-color: var(--ink); background: rgba(124, 199, 255, .55); }
+#touchTop, #touchNav { top: 7px; display: flex; gap: 5px; } #touchTop { left: var(--l); } #touchNav { right: var(--r); }
+#touchTop button, #touchNav button { font-size: calc(12px * var(--s)); font-weight: 600; color: var(--ink); height: calc(36px * var(--s)); }
+#touchActs { right: var(--r); top: calc(12px + 36px * var(--s)); display: flex; gap: 5px; }
+#touchHold { left: calc(var(--l) + 64px * var(--s)); bottom: calc(var(--b) + 50px * var(--s)); display: grid; gap: 6px; } #touchHold button { height: calc(46px * var(--s)); min-width: calc(50px * var(--s)); }
+#lever { left: var(--l); bottom: calc(var(--b) + 48px * var(--s)); width: calc(58px * var(--s)); height: min(46vh, 300px); touch-action: none; --p: 0; }
+#lever::before { content: ""; position: absolute; left: 50%; top: 15px; bottom: 15px; width: 6px; margin-left: -3px; border-radius: 3px; background: rgba(9, 18, 27, .5); outline: 1px solid rgba(255, 255, 255, .25); }
+#lever.wet::after { content: ""; position: absolute; left: 50%; top: 15px; height: calc((100% - 30px) * .16); width: 6px; margin-left: -3px; border-radius: 3px; background: var(--go); }
+#lever i { position: absolute; z-index: 1; left: 3px; right: 3px; height: 30px; bottom: calc((100% - 30px) * var(--p)); display: grid; place-items: center; border-radius: 7px; background: rgba(223, 233, 238, .9); color: #0d1820; font: 700 calc(13px * var(--s))/1 system-ui, sans-serif; }
 #lever.burn i { background: var(--go); }
-#touchPad { left: calc(var(--l) + 70px); top: 58px; display: grid; grid-template-columns: repeat(2, calc(var(--u) * 1.16)); grid-auto-rows: var(--u); gap: 6px; }
-#touchPad button { width: 100%; height: 100%; }
-#stick { right: var(--r); bottom: var(--b); width: clamp(140px, 41vh, 200px); aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line); background: radial-gradient(circle, rgba(124, 199, 255, .10) 0 30%, rgba(9, 18, 27, .45) 31%); touch-action: none; --x: 0; --y: 0; }
-#stick i { position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; margin: -19%; border-radius: 50%; background: rgba(223, 233, 238, .86); transform: translate(calc(var(--x) * 82%), calc(var(--y) * 82%)); }
-#stick[data-mode=tilt] { opacity: .6; } #stick[data-mode=tilt] i { width: 20%; height: 20%; margin: -10%; transform: translate(calc(var(--x) * 200%), calc(var(--y) * 200%)); }
-#rudder { right: var(--r); bottom: calc(var(--b) + clamp(140px, 41vh, 200px) + 10px); width: clamp(140px, 41vh, 200px); height: 36px; border-radius: 18px; border: 1px solid var(--line); background: rgba(9, 18, 27, .52); touch-action: none; --x: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 11px; color: #c3d3db; }
-#rudder i { position: absolute; left: 50%; top: 4px; width: 44px; height: 26px; margin-left: -22px; border-radius: 13px; background: rgba(223, 233, 238, .86); transform: translateX(calc(var(--x) * 46px)); }
+#rudder { left: var(--l); bottom: var(--b); width: calc(150px * var(--s)); height: calc(40px * var(--s)); touch-action: none; --x: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 9px; font-size: 10px; color: #d5e1e7; text-shadow: 0 1px 2px #000; border-radius: 20px; border: 1px solid rgba(255, 255, 255, .16); background: rgba(9, 18, 27, .28); }
+#rudder i { position: absolute; left: 50%; top: 50%; width: calc(40px * var(--s)); height: calc(28px * var(--s)); margin: calc(-14px * var(--s)) calc(-20px * var(--s)); border-radius: 14px; background: rgba(223, 233, 238, .85); transform: translateX(calc(var(--x) * 46px * var(--s))); }
+/* 搖桿：右下整片都能按，圓環移到落指處 */
+#stick { right: 0; bottom: 0; width: 44vw; height: 64vh; touch-action: none; --x: 0; --y: 0; --R: calc(56px * var(--s)); }
+#stick span { position: absolute; left: var(--ox, calc(100% - var(--r) - var(--R) - 14px)); top: var(--oy, calc(100% - var(--b) - var(--R) - 6px)); width: calc(var(--R) * 2); height: calc(var(--R) * 2); margin: calc(var(--R) * -1); border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: rgba(9, 18, 27, .12); }
+#stick i { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21%; border-radius: 50%; background: rgba(223, 233, 238, .62); transform: translate(calc(var(--x) * var(--R)), calc(var(--y) * var(--R))); }
+#touch #stick.held { background: none; } #stick.held i { background: rgba(223, 233, 238, .85); }
+#stick[data-mode=tilt] { pointer-events: none; } #stick[data-mode=tilt] span { scale: .6; }
 @media (orientation: portrait) { .touch #turn { position: fixed; z-index: 9; inset: 0; display: grid; place-content: center; text-align: center; gap: 6px; padding: 24px; background: #0a1218; font-size: 20px; font-weight: 700; } .touch #turn p { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); } }
 </style>
 <script type="importmap">
@@ -262,7 +269,7 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 
 <section id="menu" aria-label="設定" hidden>
   <h1>設定</h1>
-  <div id="touchSettings" hidden><h2>操控方式</h2><div id="pickStick" class="row"></div><h2 style="margin-top:12px">搖桿上下</h2><div id="pickInvert" class="row"></div></div>
+  <div id="touchSettings" hidden><h2>操控方式</h2><div id="pickStick" class="row"></div><h2 style="margin-top:12px">搖桿上下</h2><div id="pickInvert" class="row"></div><h2 style="margin-top:12px">按鍵大小</h2><div id="pickSize" class="row"></div></div>
   <div><h2>音量</h2><div class="slide"><input id="volume" type="range" min="0" max="100" step="5" aria-label="音量"><output id="volumeText"></output></div></div>
   <div><h2>其他開始位置</h2><div id="pickStart" class="row"></div></div>
   <div><h2>塔台字幕</h2><div id="pickCaption" class="row"></div></div>
@@ -301,17 +308,19 @@ npm start</pre><p>再用電腦開啟 <code>http://localhost:8080</code>。</p></
 </section>
 
 <div id="touch" aria-label="觸控操作" hidden>
-  <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
-  <div id="touchNav"><button type="button" data-act="autopilot" data-t="autopilot">自動駕駛</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
+  <div id="stick" data-t="stick" role="application" aria-label="搖桿"><span><i></i></span></div>
   <div id="lever" data-t="throttle" role="slider" aria-label="油門"><i data-t="percent">0%</i></div>
-  <div id="touchPad">
-    <button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button>
-    <button type="button" data-act="airbrake" data-t="airbrake">減速板<b></b></button><button type="button" data-t="brake"><span>輪煞</span><b></b></button>
-    <button type="button" data-act="camera">視角<b>切換</b></button><button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button>
-    <button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button>
-  </div>
   <div id="rudder" data-t="yaw" role="slider" aria-label="方向舵"><span>左舵</span><span>右舵</span><i></i></div>
-  <div id="stick" data-t="stick" role="application" aria-label="搖桿"><i></i></div>
+  <div id="touchHold">
+    <button type="button" data-t="brake"><span>輪煞</span><b></b></button>
+    <button type="button" data-act="airbrake" data-t="airbrake">減速板<b></b></button>
+  </div>
+  <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
+  <div id="touchNav"><button type="button" data-act="autopilot" data-t="autopilot" aria-label="自動駕駛">自駕</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
+  <div id="touchActs">
+    <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button>
+    <button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button><button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="camera">視角<b>切換</b></button>
+  </div>
 </div>
 <div id="turn">請把手機轉成橫向<p>若畫面沒有跟著轉，請先關閉手機的直向鎖定。</p></div>
 

@@ -22,6 +22,7 @@ export { getGroundHeight, getWaterHeight, getSurfaceHeight, groundHeightNED, isW
 const LEAF = 320;                // 最細區塊邊長（m），格距 6.7 m，峽谷岩壁才夠細緻
 const LEVELS = 11;               // 最粗區塊邊長 = 320·2^11 ≈ 655 km
 const SPLIT = 1.9;               // 距離 < SPLIT × 邊長時細分
+const LITE_SPLIT = 1.35;         // 手機：三角形約減半
 export const TILE_PERIOD = 49152; // 細節貼圖座標的共同週期（m）
 
 function buildIndex() {
@@ -96,7 +97,7 @@ export function tileableNoise(size, period, seed) {
 }
 
 let detailTexture = null;
-export function getDetailTexture() {
+export function getDetailTexture(anisotropy = 8) {
   if (detailTexture) return detailTexture;
   const n = 512;
   const h = tileableNoise(n, 6, 1), k = tileableNoise(n, 4, 2);
@@ -117,7 +118,7 @@ export function getDetailTexture() {
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = anisotropy;
   t.needsUpdate = true;
   return (detailTexture = t);
 }
@@ -158,11 +159,24 @@ const TERRAIN_COLOR = /* glsl */`
   // 陡壁改用側面投影，貼圖才不會被拉長
   float facing = smoothstep( 0.35, 0.65, tn.x * tn.x / max( tn.x * tn.x + tn.z * tn.z, 1e-4 ) );
   vec2 wallUv = vec2( mix( tp.x, tp.y, facing ), alt );
-  vec4 w1 = texture2D( uDetail, wallUv / 24.0 );
   vec4 w2 = texture2D( uDetail, wallUv / vec2( 96.0, 192.0 ) );
+  #ifdef LITE
+  vec4 w1 = w2;
+  // 分支內的貼圖讀取沒有可靠的導數，改用預先算好的 mip：LOD( 貼圖週期 )
+  float pxm = max( length( dFdx( vTerr ) ), length( dFdy( vTerr ) ) ) * 512.0;
+  #define LOD( period ) max( log2( pxm / ( period ) ), 0.0 )
+  #define DETAIL( uv, period ) textureLod( uDetail, uv, LOD( period ) )
+  #else
+  vec4 w1 = texture2D( uDetail, wallUv / 24.0 );
+  #define DETAIL( uv, period ) texture2D( uDetail, uv )
+  #endif
   float steep = smoothstep( 0.25, 0.5, slope );
   float fineB = mix( d1.b, w1.b, steep );
+  #ifdef LITE
+  d2 = mix( d2, d3, 0.8 * smoothstep( 900.0, 4500.0, length( vViewPosition ) ) );
+  #else
   d2 = mix( d2, texture2D( uDetail, tp.yx / 768.0 ), smoothstep( 900.0, 4500.0, length( vViewPosition ) ) );
+  #endif
   float nMid = d2.b + d3.b - 1.0, nBig = d3.a + d4.b - 1.0;
 
   float water = ( 1.0 - smoothstep( -0.5, -0.05, raw ) ) * ( 1.0 - smoothstep( 0.02, 0.12, slope ) );
@@ -201,13 +215,19 @@ const TERRAIN_COLOR = /* glsl */`
   vec3 granite = mix( vec3( 0.155, 0.150, 0.148 ), vec3( 0.40, 0.385, 0.365 ), clamp( 0.45 + nMid * 0.8 + ( w2.b - 0.5 ) * 0.9, 0.0, 1.0 ) );
   granite = mix( granite, sand * 0.62, desert * ( 1.0 - canyon ) * ( 1.0 - alpine ) );
   // 深紅峽谷岩壁：水平岩層依海拔排列，帶垂直水痕
+  vec3 red = vec3( 0.0 ), mesa = vec3( 0.0 );
+  #ifdef LITE
+  if ( canyon > 0.003 )
+  #endif
+  {
   float bed = alt + ( d3.b - 0.5 ) * 26.0 + ( w2.a - 0.5 ) * 9.0;
-  float s1 = texture2D( uDetail, vec2( bed / 610.0, 0.37 ) ).b, s2 = texture2D( uDetail, vec2( bed / 97.0, 0.71 ) ).b;
-  vec3 red = mix( vec3( 0.235, 0.062, 0.030 ), vec3( 0.46, 0.170, 0.075 ), smoothstep( 0.25, 0.75, s1 ) );
+  float s1 = DETAIL( vec2( bed / 610.0, 0.37 ), 610.0 ).b, s2 = DETAIL( vec2( bed / 97.0, 0.71 ), 97.0 ).b;
+  red = mix( vec3( 0.235, 0.062, 0.030 ), vec3( 0.46, 0.170, 0.075 ), smoothstep( 0.25, 0.75, s1 ) );
   red = mix( red, vec3( 0.60, 0.36, 0.20 ), 0.75 * smoothstep( 0.62, 0.78, s2 ) );
   red = mix( red, vec3( 0.125, 0.040, 0.026 ), 0.6 * smoothstep( 0.36, 0.22, s2 ) );
-  red *= 0.78 + 0.44 * texture2D( uDetail, vec2( wallUv.x / 41.0, alt / 900.0 ) ).b;
-  vec3 mesa = mix( vec3( 0.36, 0.165, 0.085 ), sand, 0.35 + 0.4 * d2.b );
+  red *= 0.78 + 0.44 * DETAIL( vec2( wallUv.x / 41.0, alt / 900.0 ), 41.0 ).b;
+  mesa = mix( vec3( 0.36, 0.165, 0.085 ), sand, 0.35 + 0.4 * d2.b );
+  }
   col = mix( col, mesa, canyon );
   col = mix( col, mix( granite, red, canyon ), max( rock, 0.0 ) );
 
@@ -224,10 +244,19 @@ const TERRAIN_COLOR = /* glsl */`
   // 真實地球：衛星影像由粗到細疊合，近處以噪聲補足影像解析度以下的紋理
   vec4 sat = texture2D( uMacro, geoUv( uBoxM ) );
   float close = 0.0, k;
+  // uGeoSide：0 只看起飛端、1 只看目的端、2 兩端都近（短航線）
+  if ( uGeoSide != 1 ) {
   k = geoEdge( uBoxFA ); sat = mix( sat, texture2D( uFarA, geoUv( uBoxFA ) ), k ); close = max( close, 0.5 * k );
+  }
+  if ( uGeoSide != 0 ) {
   k = geoEdge( uBoxFB ); sat = mix( sat, texture2D( uFarB, geoUv( uBoxFB ) ), k ); close = max( close, 0.5 * k );
+  }
+  if ( uGeoSide != 1 ) {
   k = geoEdge( uBoxNA ); sat = mix( sat, texture2D( uNearA, geoUv( uBoxNA ) ), k ); close = max( close, k );
+  }
+  if ( uGeoSide != 0 ) {
   k = geoEdge( uBoxNB ); sat = mix( sat, texture2D( uNearB, geoUv( uBoxNB ) ), k ); close = max( close, k );
+  }
   float field = clamp( vSurf.z - 1.0, 0.0, 1.0 );
   salt = 0.0;
   // 雪線：1,800 m，高緯度較低；熱帶與乾燥高原（影像偏黃褐）較高。陡壁露出花崗岩
@@ -271,8 +300,15 @@ const TERRAIN_COLOR = /* glsl */`
   vec3 riverCol = vec3( 0.23, 0.20, 0.13 ) * exp( -deep * vec3( 0.9, 0.55, 0.8 ) ) + vec3( 0.012, 0.060, 0.050 ) * ( 1.0 - exp( -deep * 0.6 ) );
   vec3 lakeCol = vec3( 0.34, 0.33, 0.27 ) * exp( -deep * vec3( 0.7, 0.16, 0.2 ) ) + mix( vec3( 0.006, 0.050, 0.070 ), vec3( 0.012, 0.135, 0.150 ), smoothstep( 500.0, 1300.0, alt ) ) * ( 1.0 - exp( -deep * 0.35 ) );
   seaCol = mix( seaCol, mix( riverCol, lakeCol, lake ), inland * smoothstep( -0.2, 7.0, alt ) );
-  vec3 swell = seaSwell( tp, dist ) * mix( 0.12, 1.0, sea );
-  float foamTex = texture2D( uDetail, tp / 48.0 + uTime * 0.01 ).b * texture2D( uDetail, tp.yx / 24.0 - uTime * 0.014 ).a;
+  vec3 swell = vec3( 0.0 );
+  float foamTex = 0.0;
+  #ifdef LITE
+  if ( water > 0.003 )
+  #endif
+  {
+  swell = seaSwell( tp, dist ) * mix( 0.12, 1.0, sea );
+  foamTex = DETAIL( tp / 48.0 + uTime * 0.01, 48.0 ).b * DETAIL( tp.yx / 24.0 - uTime * 0.014, 24.0 ).a;
+  }
   float surf = smoothstep( -7.0, -0.3, raw + 2.2 * sin( uTime * 0.7 + d2.b * 9.0 ) ) * smoothstep( 0.20, 0.42, foamTex );
   #ifdef GEO
   surf *= step( raw, 0.0 ) * ( 1.0 - smoothstep( 2500.0, 7000.0, dist ) ) * close;
@@ -298,8 +334,9 @@ vec3 seaSwell( vec2 tp, float dist ) {
 }
 `;
 
-function createMaterial(uniforms) {
+function createMaterial(uniforms, split, lite) {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  if (lite) mat.defines.LITE = '';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
@@ -318,7 +355,7 @@ function createMaterial(uniforms) {
         #endif`)
       .replace('#include <beginnormal_vertex>', /* glsl */`
         vec3 tWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;
-        float tMorph = smoothstep( ${(SPLIT * 1.4).toFixed(3)}, ${(SPLIT * 1.9).toFixed(3)}, distance( tWorld, cameraPosition ) / aMorph.w );
+        float tMorph = smoothstep( ${(split * 1.4).toFixed(3)}, ${(split * 1.9).toFixed(3)}, distance( tWorld, cameraPosition ) / aMorph.w );
         vec3 objectNormal = normalize( mix( normal, vec3( aMorph.y, sqrt( max( 1.0 - dot( aMorph.yz, aMorph.yz ), 0.0 ) ), aMorph.z ), tMorph ) );`)
       .replace('#include <begin_vertex>', /* glsl */`
         vec3 transformed = vec3( position.x, mix( position.y, aMorph.x, tMorph ), position.z );
@@ -340,6 +377,7 @@ function createMaterial(uniforms) {
         #ifdef GEO
         varying vec2 vGeo;
         uniform sampler2D uNearA, uNearB, uFarA, uFarB, uMacro;
+        uniform int uGeoSide;
         uniform vec4 uBoxNA, uBoxNB, uBoxFA, uBoxFB, uBoxM;
         vec2 geoUv( vec4 b ) { return vec2( ( vGeo.x - b.x ) * b.z, ( b.y - vGeo.y ) * b.w ); }
         float geoEdge( vec4 b ) { vec2 u = geoUv( b ), m = min( u, 1.0 - u ); return smoothstep( 0.0, 0.07, min( m.x, m.y ) ); }
@@ -355,13 +393,18 @@ function createMaterial(uniforms) {
         // 岩壁：沿牆面方向的凹凸
         vec2 wg = ( ( w1.rg - 0.498 ) * 0.9 + ( w2.rg - 0.498 ) * 1.3 ) * steep;
         vec3 bumpV = vec3( g.x, 0.0, g.y ) * ( 1.0 - steep ) + vec3( ( 1.0 - facing ) * wg.x, wg.y, facing * wg.x );
-        vec2 rip = ( texture2D( uDetail, tp / 96.0 + uTime * 0.012 ).rg + texture2D( uDetail, tp.yx / 384.0 - uTime * 0.006 ).rg - 0.996 ) * 0.10
-          + ( texture2D( uDetail, tp / 16.0 - uTime * 0.05 ).rg - 0.498 ) * 0.10 * ( 1.0 - smoothstep( 100.0, 900.0, dist ) );
+        #ifdef LITE
+        if ( water > 0.003 )
+        #endif
+        {
+        vec2 rip = ( DETAIL( tp / 96.0 + uTime * 0.012, 96.0 ).rg + DETAIL( tp.yx / 384.0 - uTime * 0.006, 384.0 ).rg - 0.996 ) * 0.10
+          + ( DETAIL( tp / 16.0 - uTime * 0.05, 16.0 ).rg - 0.498 ) * 0.10 * ( 1.0 - smoothstep( 100.0, 900.0, dist ) );
         // 河面：波紋沿流向移動。兩組相位交替淡入淡出，貼圖不會越拉越長
         float ph = fract( uTime * 0.22 ), ph2 = fract( ph + 0.5 ), near_ = 1.0 - smoothstep( 500.0, 3500.0, dist );
-        vec2 f1 = texture2D( uDetail, tp / 21.0 - flow * ph * 0.55 ).rg - 0.498, f2 = texture2D( uDetail, tp / 21.0 + 0.37 - flow * ph2 * 0.55 ).rg - 0.498;
+        vec2 f1 = DETAIL( tp / 21.0 - flow * ph * 0.55, 21.0 ).rg - 0.498, f2 = DETAIL( tp / 21.0 + 0.37 - flow * ph2 * 0.55, 21.0 ).rg - 0.498;
         rip = mix( rip * mix( 1.0, 0.55, lake ), mix( f1, f2, abs( ph * 2.0 - 1.0 ) ) * 0.22 * near_ + rip * 0.35, river * inland );
         bumpV = mix( bumpV, vec3( rip.x - swell.x, 0.0, rip.y - swell.y ), water );
+        }
         normal = normalize( mat3( viewMatrix ) * normalize( tn + bumpV ) );`)
       .replace('#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
         float cs = cloudShadow( tp, alt );
@@ -378,10 +421,10 @@ function createMaterial(uniforms) {
 /* ───────── 樹木：只在低空、攝影機附近出現，提供速度感 ───────── */
 
 class Vegetation {
-  constructor(uniforms) {
+  constructor(lite) {
     this.imagery = null;          // 真實地球：依衛星影像的顏色決定哪裡長樹
     this.cell = 160;
-    this.radius = 11;             // 格
+    this.radius = lite ? 7 : 11;             // 格
     this.max = 5200;
     const cone = (r, h, y) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0);
     const parts = [cone(2.6, 6, 4.2), cone(1.9, 5, 7.6)];
@@ -467,18 +510,20 @@ class Vegetation {
 /* ───────── 四元樹 ───────── */
 
 export class TerrainSystem {
-  /** @param {{ budgetMs?: number, maxChunks?: number, trees?: boolean }} [options] */
+  /** @param {{ budgetMs?: number, maxChunks?: number, trees?: boolean, lite?: boolean }} [options] lite：手機，較疏的網格與較少的貼圖讀取 */
   constructor(options = {}) {
-    this.budgetMs = options.budgetMs ?? 5;
+    this.budgetMs = options.budgetMs ?? (options.lite ? 3 : 5);
+    this.split = options.lite ? LITE_SPLIT : SPLIT;
     this.maxChunks = options.maxChunks ?? 760;
     this.group = new THREE.Group();
     this.group.name = 'terrain';
     this.uniforms = {
       ...groundUniforms, ...sharedUniforms,
-      uDetail: { value: getDetailTexture() },
+      uDetail: { value: getDetailTexture(options.lite ? 2 : 8) },
+      uGeoSide: { value: 2 },
       uTime: { value: 0 },
     };
-    this.material = createMaterial(this.uniforms);
+    this.material = createMaterial(this.uniforms, this.split, !!options.lite);
     this.index = buildIndex();
     this.epoch = 0;
     this.nodes = new Map();      // key → Chunk
@@ -489,7 +534,7 @@ export class TerrainSystem {
     this.pending = 0;
     this._startWorkers();
     this._ahead = { x: 0, z: 0 };     // 依速度預測的前方位置
-    this.trees = new Vegetation();
+    this.trees = new Vegetation(options.lite);
     this.treesEnabled = options.trees ?? true;
     this.group.add(this.trees.mesh);
     this._frustum = new THREE.Frustum();
@@ -512,7 +557,7 @@ export class TerrainSystem {
     // 底線開頭的是各執行緒自建的索引（含類別方法），不可複製給 Worker
     const plain = region && Object.fromEntries(Object.entries(region).filter(([k]) => k[0] !== '_'));
     for (const w of this.workers) w.postMessage({ region: plain });
-    this.trees.imagery = imagery; this.trees.frame = region && RouteFrame.from(region.frame);
+    this.imagery = imagery; this.trees.imagery = imagery; this.trees.frame = region && RouteFrame.from(region.frame);
     this.trees.cache.clear(); this.trees.key = '';
     if (region) this.material.defines.GEO = ''; else delete this.material.defines.GEO;
     if (imagery) Object.assign(this.uniforms, imagery.uniforms);
@@ -632,7 +677,7 @@ export class TerrainSystem {
     if (!c) { this._request(level, ix, iz, this._ratio(size, ix, iz, 0, 500) - level); return; }
     const ratio = this._ratio(size, ix, iz, c.min, c.max);
     if (this._horizontal > this._range) return;
-    if (level > 0 && ratio < SPLIT) {
+    if (level > 0 && ratio < this.split) {
       let ready = true;
       for (let k = 0; k < 4; k++) {
         const jx = ix * 2 + (k & 1), jz = iz * 2 + (k >> 1);
@@ -666,6 +711,7 @@ export class TerrainSystem {
     this._ahead.x = eye.x + (this._lead?.x ?? 0); this._ahead.z = eye.z + (this._lead?.z ?? 0);
     this._eye = eye;
     this.uniforms.uTime.value = time;
+    if (this.imagery) this.uniforms.uGeoSide.value = this.imagery.side(eye, this.trees.frame);
     const mod = (v) => v - Math.floor(v / TILE_PERIOD) * TILE_PERIOD;
     groundUniforms.uOriginMod.value.set(mod(origin.x), mod(origin.z));
 

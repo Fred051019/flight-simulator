@@ -24,16 +24,18 @@ import { AirportTrafficManager } from '../world/AirportTrafficManager.js';
 import { CityScape } from '../world/CityScape.js';
 import { CanyonChallenge } from '../world/CanyonChallenge.js';
 import { CargoRenderer } from '../gameplay/CargoRenderer.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAA } from './fxaa.js';
 import { LOAD_LEVELS } from './LoadGovernor.js';
 
 export const QUALITY = Object.freeze({
-  mobile: { name: '自動（手機）', pixelRatio: 2, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 72, lightSteps: 3, scale: 0.4 } },
-  low: { name: '低', pixelRatio: 0.75, touchRatio: 1.2, samples: 0, shadow: 1024, trees: false, bloom: true, clouds: { steps: 60, lightSteps: 3, scale: 0.34 } },
-  medium: { name: '中', pixelRatio: 1, touchRatio: 1.75, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 96, lightSteps: 4, scale: 0.5 } },
-  high: { name: '高', pixelRatio: 1.5, touchRatio: 2.5, samples: 4, shadow: 4096, trees: true, bloom: true, clouds: { steps: 140, lightSteps: 5, scale: 0.5 } },
+  mobile: { name: '自動（手機）', pixelRatio: 1.5, samples: 0, shadow: 1024, trees: true, bloom: true, clouds: { steps: 48, lightSteps: 2, scale: 0.34 } },
+  low: { name: '低', pixelRatio: 0.75, touchRatio: 1.1, samples: 0, shadow: 1024, trees: false, bloom: true, clouds: { steps: 60, lightSteps: 3, scale: 0.34 } },
+  medium: { name: '中', pixelRatio: 1, touchRatio: 1.5, samples: 4, shadow: 2048, trees: true, bloom: true, clouds: { steps: 96, lightSteps: 4, scale: 0.5 } },
+  high: { name: '高', pixelRatio: 1.5, touchRatio: 2, samples: 4, shadow: 4096, trees: true, bloom: true, clouds: { steps: 140, lightSteps: 5, scale: 0.5 } },
 });
 
-const LITE_CLOUDS = { steps: 40, lightSteps: 2, scale: 0.3 };
+const LITE_CLOUDS = { steps: 32, lightSteps: 1, scale: 0.28 };
 const REBASE_DISTANCE = 2000;
 
 /** 主場景 → 體積雲 → 特效層 */
@@ -100,7 +102,7 @@ export class SceneManager {
     this.eye = { x: 0, y: 0, z: 0 };              // 攝影機絕對座標
 
     this.atmosphere = new AtmosphereSky(this.scene, r);
-    this.terrain = new TerrainSystem();
+    this.terrain = new TerrainSystem({ lite: !!options.touch });
     this.airport = new AirportBuilder();
     this.challenge = new CanyonChallenge();
     this.airports = [this.airport];                // 試飛場一座；真實航線為起飛與目的機場
@@ -121,6 +123,8 @@ export class SceneManager {
     this.composer.addPass(this.scenePass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.fxaa = new ShaderPass(FXAA);                // 沒有多重取樣時的邊緣平滑
+    this.composer.addPass(this.fxaa);
     this.setQuality(this.quality);
     this._groundAt = (x, z) => getSurfaceHeight(x + this.origin.x, z + this.origin.z);
     this._pose = { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } };
@@ -132,6 +136,7 @@ export class SceneManager {
     this.quality = id;
     this.load = LOAD_LEVELS[0];
     this.scenePass.setSamples(q.samples);
+    this.fxaa.enabled = this.touch && !q.samples;
     this.atmosphere.clouds.setQuality(q.clouds);
     this.bloom.enabled = q.bloom;
     this.terrain.treesEnabled = q.trees;
@@ -148,6 +153,7 @@ export class SceneManager {
     if (lite) {
       this.atmosphere.clouds.setQuality(level.lite ? LITE_CLOUDS : QUALITY[this.quality].clouds);
       this.terrain.treesEnabled = QUALITY[this.quality].trees && !level.lite;
+      this.bloom.enabled = QUALITY[this.quality].bloom && !level.lite;
     }
     this.resize();
   }
@@ -168,6 +174,7 @@ export class SceneManager {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.pixelHeight = h * pr;
+    this.fxaa.uniforms.uTexel.value.set(1 / (w * pr), 1 / (h * pr));
   }
 
   /** 載入機型外觀並掛上特效 */

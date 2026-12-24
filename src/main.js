@@ -66,6 +66,7 @@ const ABOUT = {
 };
 const STICKS = { stick: { name: '觸控搖桿' }, tilt: { name: '傾斜手機' } };
 const INVERTS = { 0: { name: '往下拉抬頭' }, 1: { name: '往上推抬頭' } };
+const SIZES = { s: { name: '小' }, m: { name: '中' }, l: { name: '大' } };
 const VIEWS = { cockpit: { name: '駕駛艙' }, chase: { name: '追尾' } };
 const CAPTIONS = { on: { name: '顯示' }, off: { name: '隱藏' } };
 const RINGS = { 80: { name: '低 80 m' }, 120: { name: '中 120 m' }, 180: { name: '高 180 m' }, 240: { name: '很高 240 m' } };
@@ -101,7 +102,7 @@ const audio = new FlightAudioEngine({ volume: Number(store.get('volume', '70')) 
 const bindings = new Bindings(store);
 const input = new InputManager(bindings, (a) => actions[a]?.(), store);
 let keySettings = null;
-const TOUCH_NAMES = { ramp: '艙門', autopilot: '自動駕駛' };
+const TOUCH_NAMES = { ramp: '艙門', autopilot: '自駕' };
 /** 操作提示：鍵盤說按鍵，觸控說按鈕名稱 */
 const how = (id) => (TOUCH ? `點「${TOUCH_NAMES[id]}」` : `按 ${bindings.short(id)}`);
 const nav = new NavigationSystem(), water = new WaterContact(), autopilot = new Autopilot(groundHeightNED), atc = new AtcController(), cargo = new CargoSystem(groundHeightNED, (n, e) => isWater(e, -n)), radio = new RadioVoice(audio), geo = new GeoData(), imagery = new GeoImagery(geo);
@@ -504,7 +505,7 @@ function buildUI() {
   pills('pickRing', RINGS, 'ring', (k) => setRing(k));
   setRing(choice.ring);
   pills('pickTime', TIMES_OF_DAY, 'time', (k) => app.scene.atmosphere.setTimeOfDay(k));
-  pills('pickQuality', QUALITY, 'quality', (k) => { app.scene.setQuality(k); load.level = load.best = 0; showLoad(); });
+  pills('pickQuality', QUALITY, 'quality', (k) => { app.scene.setQuality(k); load.level = load.best = 0; store.set('load', 0); showLoad(); });
   for (const [k, v] of Object.entries(CARGO_MODES)) { const b = el('button', v.name, { type: 'button' }); b.dataset.key = k; b.addEventListener('click', () => { b.blur(); changeCargo('cargo', k); }); $('cargoMode').append(b); }
   $('zone').append(...Object.values(DROP_ZONES).map((z) => new Option(z.name, z.id)));
   $('load').addEventListener('change', (e) => { e.target.blur(); changeCargo('load', Number(e.target.value)); });
@@ -551,6 +552,7 @@ function buildTouch() {
     if (app.state === 'flying') input._press(id);
   } });
   pills('pickStick', STICKS, 'touchMode', (k) => { input.touch.setMode(k); input.touch.start(); });
+  pills('pickSize', SIZES, 'touchSize', (k) => input.touch.setSize(k));
   pills('pickInvert', INVERTS, 'touchInvert', (k) => input.touch.setInvert(k === '1'));
   matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches && app.state === 'flying') app.state = 'paused'; });
 }
@@ -654,7 +656,7 @@ export function frame(dt) {
   if (flying) {
     hud.draw(sim.telemetry, {
       ...(mode === 'cockpit' ? scene.headUpGeometry(box.clientWidth, box.clientHeight) : {}), overlay: !app.bare && app.overlay[mode === 'cockpit' ? 'cockpit' : 'outside'],
-      touch: TOUCH ? $('touchPad').getBoundingClientRect().right + 22 : 0, top: app.bare ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim });
+      touch: TOUCH, top: app.bare || TOUCH ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim });
     panel.update(dt, sim.telemetry, sim.input);
   } else hud.clear();
   audio.update(dt, sim.telemetry, { mode, active: app.state === 'flying', ring: events.ring, ...listener(scene) });   // 6. 聲音
@@ -662,12 +664,12 @@ export function frame(dt) {
 
 /** 連續低於 24 fps 時自動降一級畫質；使用者自選後不再介入 */
 const governor = { slow: 0, fps: 60 };
-const load = new LoadGovernor();                              // 手機：依實際幀數調整負擔
+const load = new LoadGovernor(store.get('load', 0));          // 手機：依實際幀數調整負擔，並記住等級
 function govern(dt) {
   governor.fps += (1 / Math.max(dt, 1e-3) - governor.fps) * 0.05;
   if (TOUCH) {
     if (app.state !== 'flying' || document.hidden) load.restart();
-    else if (load.update(dt) && choice.quality === 'mobile') app.scene.setLoad(LOAD_LEVELS[load.level]);
+    else if (load.update(dt) && choice.quality === 'mobile') { app.scene.setLoad(LOAD_LEVELS[load.level]); store.set('load', load.level); }
     return;
   }
   if (app.state !== 'flying' || document.hidden || store.get('quality', '')) return;
@@ -692,6 +694,7 @@ async function boot() {
     console.error(e);
     return;
   }
+  if (TOUCH) { app.scene.cameraController.chaseZoom = 0.74; if (choice.quality === 'mobile') app.scene.setLoad(LOAD_LEVELS[load.level]); }   // 小螢幕：鏡頭靠近一點
   app.scene.atmosphere.setTimeOfDay(choice.time);
   app.scene.cargoSystem = cargo;
   buildUI();

@@ -1,7 +1,8 @@
 /**
  * TouchControls.js — 手機與平板：直接在遊戲畫面上的觸控操作
  *
- * 左側為油門推桿與開關，右側為搖桿與方向舵；也可改用傾斜手機代替搖桿。
+ * 左手：油門推桿、方向舵、減速板與輪煞；右手：只有搖桿，落指處即為中心。不常用的開關排在右上角。
+ * 也可改用傾斜手機代替搖桿。按鈕在手指碰到的當下就動作，不等放開。
  * 由 InputManager 持有：每幀以 sample() 取得桿量、takeLever() 取得推桿位置，與鍵盤、手把相加。
  * 開關與動作經 press(id) 送出，和鍵盤走同一條路徑。
  */
@@ -33,6 +34,7 @@ export class TouchControls {
     this.mode = store.get('touchMode', 'stick') === 'tilt' ? 'tilt' : 'stick';
     this.invert = store.get('touchInvert', '0') === '1';
     this.stick = { pitch: 0, roll: 0 }; this.yaw = 0; this.brake = false; this.held = false;
+    this.setSize(store.get('touchSize', 'm'));
     this.lever = null; this.burn = null; this.sensor = 0; this.suspended = false;
     this.tilt = new TiltStick('mid');
     this.el = Object.fromEntries([...root.querySelectorAll('[data-t]')].map((e) => [e.dataset.t, e]));
@@ -62,25 +64,41 @@ export class TouchControls {
       this._draw();
     }, () => { this.gripping = false; });
 
-    let origin = null;                                 // 以落指處為中心，不必看著搖桿找位置
-    this._drag(stick, (e) => { if (this.mode === 'stick') { origin = { x: e.clientX, y: e.clientY }; this.held = true; } }, (e) => {
+    const ring = stick.firstElementChild;
+    let origin = null, r = 56;                                 // 以落指處為中心，不必看著搖桿找位置
+    this._drag(stick, (e) => {
+      if (this.mode !== 'stick') return;
+      const box = stick.getBoundingClientRect();
+      r = ring.offsetWidth / 2;
+      // 圓環不超出螢幕，貼邊按下時仍推得到底
+      origin = { x: clamp(e.clientX, box.left + r, box.right - r * 0.7), y: Math.min(e.clientY, box.bottom - r * 0.7) };
+      stick.style.setProperty('--ox', `${origin.x - box.left}px`); stick.style.setProperty('--oy', `${origin.y - box.top}px`);
+      origin = { x: e.clientX, y: e.clientY }; this.held = true; this._wake();
+    }, (e) => {
       if (!origin) return;
-      const r = stick.clientWidth * 0.38; let x = (e.clientX - origin.x) / r, y = (e.clientY - origin.y) / r;
+      let x = (e.clientX - origin.x) / r, y = (e.clientY - origin.y) / r;
       const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
       this.stick.roll = curve(x); this.stick.pitch = curve(y) * (this.invert ? -1 : 1); this._knob(x, y);
-    }, () => { origin = null; this.held = false; this.stick.pitch = this.stick.roll = 0; this._knob(0, 0); });
+    }, () => { origin = null; this.held = false; this.stick.pitch = this.stick.roll = 0; this._knob(0, 0); for (const k of ['--ox', '--oy']) stick.style.removeProperty(k); });
 
     const slide = (e) => { const r = yaw.getBoundingClientRect(), v = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.4, -1, 1); this.yaw = Math.abs(v) < 0.08 ? 0 : v; yaw.style.setProperty('--x', v); };
     this._drag(yaw, slide, slide, () => { this.yaw = 0; yaw.style.setProperty('--x', 0); });
     this._drag(brake, () => { this.brake = true; navigator.vibrate?.(BUZZ); this.press('brake'); }, null, () => { this.brake = false; });
 
     for (const b of this.root.querySelectorAll('[data-act]')) {
-      b.addEventListener('click', () => { navigator.vibrate?.(BUZZ); if (b.dataset.act === 'calibrate') this.calibrate(true); else this.press(b.dataset.act); });
+      const { act } = b.dataset, fire = () => { navigator.vibrate?.(BUZZ); if (act === 'calibrate') this.calibrate(true); else this.press(act); };
+      // 設定會換掉整個畫面，等放開才動作，免得同一下又按到選單
+      if (act === 'menu') this._drag(b, () => {}, null, fire); else this._drag(b, fire);
     }
+    this.root.addEventListener('touchend', (e) => e.preventDefault(), { passive: false });   // 不再產生多餘的 click 與連點放大
+    this.root.addEventListener('pointerdown', () => this._wake(), true);
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  _rail() { return Math.max(60, this.el.throttle.clientHeight - 44); }
+  _rail() { return Math.max(60, this.el.throttle.clientHeight - 30); }
+  /** 有觸碰時顯示清楚，3 秒沒碰就變淡，不擋畫面 */
+  _wake() { this.root.classList.remove('idle'); clearTimeout(this._idle); this._idle = setTimeout(() => this.root.classList.add('idle'), 3000); }
+  setSize(size) { this.root.dataset.size = size; }
   _knob(x, y) { const s = this.el.stick.style; s.setProperty('--x', x); s.setProperty('--y', y); }
   _draw() { const s = this.el.throttle; s.style.setProperty('--p', this.travel ?? 0); s.classList.toggle('burn', !!(this.gripping ? this.burn ?? this.burning : this.burning)); }
 
@@ -129,7 +147,7 @@ export class TouchControls {
     if (!this.gripping) this.travel = thrustToLever(input.throttle ?? 0, this.burning, this.wet);
     if (this.mode === 'tilt') this._knob(this.tilt.roll, this.tilt.pitch);
     const flaps = Math.round((t.flaps ?? 0) * 100), drop = cargo && !t.onGround, swing = !!config.geometry.swing, door = !!(config.cargo || config.devices?.ramp);
-    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, paused, autopilot, warp, route, input.ramp, input.wing, input.scramjet, config.id, this.mode].join();
+    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, t.onGround, paused, autopilot, warp, route, input.ramp, input.wing, input.scramjet, config.id, this.mode].join();
     if (key === this.key) return;
     this.key = key;
     this._draw();
@@ -139,13 +157,13 @@ export class TouchControls {
     set('gear', t.gear > 0.98 ? '放下' : t.gear < 0.02 ? '收起' : '移動中', input.gearDown);
     set('flaps', flaps ? `${flaps}%` : '收起', flaps > 0);
     set('airbrake', input.airbrake ? '張開' : '收起', input.airbrake);
-    el.brake.firstElementChild.textContent = drop ? '空投' : '輪煞'; el.brake.querySelector('b').textContent = drop ? '釋放' : '按住';
+    el.brake.firstElementChild.textContent = drop ? '空投' : '輪煞'; el.brake.querySelector('b').textContent = drop ? '釋放' : '按住'; el.brake.hidden = !drop && !t.onGround;
     set('ramp', input.ramp ? '開啟' : '關閉', input.ramp, !door);
     set('wing', { AUTO: '自動', SPREAD: '展開', STOWED: '收起' }[input.wing] ?? '自動', input.wing !== 'AUTO', !swing);
     set('scramjet', input.scramjet ? '點火' : '關閉', input.scramjet, !config.propulsion.scramjet);
     set('calibrate', '校正', false, this.mode !== 'tilt');
     set('pause', paused ? '繼續' : '暫停', paused);
-    set('autopilot', '自動駕駛', autopilot, !route); set('warp', `${warp}x`, warp > 1, !route); set('skip', '進場', false, !route);
+    set('autopilot', '自駕', autopilot, !route); set('warp', `${warp}x`, warp > 1, !route); set('skip', '進場', false, !route);
     el.stick.dataset.mode = this.mode;
   }
 }

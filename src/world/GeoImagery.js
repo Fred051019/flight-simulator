@@ -74,6 +74,7 @@ export class GeoImagery {
     this.lon0 = frame.lon;
     const ids = [...new Set([depId, arrId])], all = await Promise.all(ids.flatMap((id) => [this._area(id, 'n'), this._area(id, 'f')])), u = this.uniforms;
     this.near = all.filter((_, i) => i % 2 === 0);
+    this.ends = this.near.map(({ box: b }) => ({ lat: (b.n + b.s) / 2, lon: (b.w + b.e) / 2 }));
     ['A', 'B'].forEach((k, i) => {
       const n = all[i * 2], f = all[i * 2 + 1];
       u[`uNear${k}`].value = n?.texture ?? EMPTY; u[`uFar${k}`].value = f?.texture ?? EMPTY;
@@ -81,6 +82,15 @@ export class GeoImagery {
     });
     for (const [key, p] of this.cache) if (!ids.includes(key.slice(0, 3))) { this.cache.delete(key); p.then((a) => a.texture.dispose()).catch(() => {}); }
     this.window = null;
+  }
+
+  /** 目前要讀哪一端的影像：0 起飛端、1 目的端、2 兩端（相距不到 1,100 km，或在兩端之間都看得到） */
+  side(eye, frame) {
+    const e = this.ends;
+    if (!e || e.length < 2) return 0;
+    if (!e[0].at) for (const p of e) p.at = frame.toWorld(p.lat, p.lon);
+    const [a, b] = e.map((p) => Math.hypot(p.at.x - eye.x, p.at.z - eye.z));
+    return Math.max(a, b) < 1.1e6 ? 2 : a < b ? 0 : 1;
   }
 
   async _bitmap(key) {
