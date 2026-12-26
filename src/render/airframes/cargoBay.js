@@ -46,7 +46,17 @@ export function buildCargoBay(b, spec) {
   /* 內部：地板、滾輪軌、側壁、天花板與照明 */
   const inside = new THREE.Group(), add = (m, ...g) => { const o = new THREE.Mesh(g.length > 1 ? mergeGeometries(g) : g[0], m); o.receiveShadow = true; inside.add(o); };
   const shoulder = floor + (ceil - floor) * 0.72, ring = (w, top, base = floor) => [[-w * 0.84, base], [-w, base + 0.6], [-w, Math.max(base + 0.7, Math.min(shoulder, top - 0.3))], [-w * 0.72, top], [w * 0.72, top], [w, Math.max(base + 0.7, Math.min(shoulder, top - 0.3))], [w, base + 0.6], [w * 0.84, base]];
-  add(wall, strip([[front, ring(width, ceil)], [sill, ring(width, ceil)], ...spec.tail.map(([z, w, top, base]) => [z, ring(w, top, base)])]), strip([[front, [[-width * 0.84, floor], [width * 0.84, floor]]], [front + 0.001, [[-width * 0.72, ceil], [width * 0.72, ceil]]]]));
+  // 艙口之後機腹往上收：尾段內壁逐段細分，並收在外皮之內，才不會從機身下方穿出來
+  const belly = skinSampler(tris, { dir: 'y', u: [-width - 0.5, width + 0.5], z: [sill, spec.tail.at(-1)[0]], d: [-8, ceil] });
+  const tail = [], ends = [[sill, ring(width, ceil)], ...spec.tail.map(([z, w, top, base]) => [z, ring(w, top, base)])];
+  for (let i = 0; i < ends.length - 1; i++) {
+    const [z0, a] = ends[i], [z1, c] = ends[i + 1], n = Math.ceil((z1 - z0) / 0.5);
+    for (let k = i ? 1 : 0; k <= n; k++) {
+      const t = k / n, z = z0 + (z1 - z0) * t;
+      tail.push([z, a.map(([x, y], j) => { const px = x + (c[j][0] - x) * t, py = y + (c[j][1] - y) * t, hull = belly(px, z); return [px, hull === null ? py : Math.max(py, hull + 0.06)]; })]);
+    }
+  }
+  add(wall, strip([[front, ring(width, ceil)], ...tail]), strip([[front, [[-width * 0.84, floor], [width * 0.84, floor]]], [front + 0.001, [[-width * 0.72, ceil], [width * 0.72, ceil]]]]));
   add(deck, strip([[front, [[-width * 0.84, floor], [width * 0.84, floor]]], [sill, [[-width * 0.84, floor], [width * 0.84, floor]]]]));
   const rails = [], ribs = [], lights = [], len = sill - front;
   for (const x of [-1.35, -0.45, 0.45, 1.35]) rails.push(box(x, floor + 0.03, (front + sill) / 2, 0.09, 0.06, len));
@@ -82,7 +92,13 @@ export function buildCargoBay(b, spec) {
   /* 上層艙門 */
   const D = spec.doors; cuts.push(cut(D));
   if (D.type === 'aft') panel(D, 0, 1, (g, nz) => mid(g, nz), [1, 0, 0], { air: D.open, ground: 0 });
-  else for (const s of [0, 1]) panel(D, s / 2, (s + 1) / 2, (g, nz) => V(g[s ? g.length - 1 : 0][nz >> 1]), [0, 0, 1], { air: (s ? 1 : -1) * D.open, ground: 0 });
+  else for (const s of [0, 1]) {
+    // 鉸鏈線沿著艙門外緣（由前角到後角）：機尾腹部往後上收，用水平軸會讓整片門脫離機身
+    let edge;
+    panel(D, s / 2, (s + 1) / 2, (g) => { const e = g[s ? g.length - 1 : 0]; edge = [V(e[0]), V(e[e.length - 1])]; return edge[0].clone().add(edge[1]).multiplyScalar(0.25).addScaledVector(V(e[e.length >> 1]), 0.5); }, [0, 0, 1], { air: (s ? 1 : -1) * D.open, ground: 0 });
+    const axis = parts.at(-1).axis.copy(edge[1]).sub(edge[0]).normalize();
+    if (axis.z < 0) axis.negate();
+  }
 
   const cargo = { parts, cuts, inside, floor, drop: 0 };
   animateCargoBay(cargo, { ramp: 0 }, 0);
