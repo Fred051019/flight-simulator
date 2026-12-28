@@ -6,7 +6,7 @@
  *   噴流 / 爆裂 / 風扇 / 衝壓 / 脈衝 ─┬─▶ 外部路徑：指向性 → 空氣吸收 → 左右聲像 ─┐
  *                                     └─▶ 艙內路徑：機身低通 ───────────────┤
  *   風切 / 抖振 / 空調 / 滾行 / 機構 ───────────────────────────────┼─▶ 主音量 → 限幅 → 輸出
- *   單次音效（音爆、點火、觸地、光環）與警告 ──────────────────────────┘
+ *   單次音效（音爆、點火、觸地、光環、飛彈、爆炸）、機砲與警告 ──────────────────────────┘
  *
  * 瀏覽器規定聲音必須由使用者操作啟動：在點擊或按鍵事件中呼叫 unlock()。
  */
@@ -48,6 +48,7 @@ export class FlightAudioEngine {
       crackle: toBuffer([N.crackle(4 * LOW, LOW, 15, 150, 0.6), N.crackle(4 * LOW, LOW, 16, 150, 0.6)], LOW),
       boom: toBuffer([N.sonicBoom(RATE)], RATE), light: toBuffer([N.lightOff(RATE)], RATE), chirp: toBuffer([N.tyreChirp(RATE)], RATE),
       thump: toBuffer([N.thump(RATE)], RATE), clunk: toBuffer([N.clunk(RATE)], RATE),
+      gun: toBuffer([N.gunLoop(RATE)], RATE), launch: toBuffer([N.missileLaunch(RATE)], RATE), blast: toBuffer([N.explosion(RATE)], RATE), ping: toBuffer([N.hitPing(RATE)], RATE),
     };
   }
 
@@ -152,6 +153,9 @@ export class FlightAudioEngine {
     n.ecs = this._gain(0, n.world); this._loop(b.pink, this._filter('bandpass', 950, 0.5, n.ecs), 0.95, 2.2);
     n.roll = this._gain(0, n.world); n.rollLp = this._filter('lowpass', 130, 0.8, n.roll); this._loop(b.pink, n.rollLp, 0.77, 0.5);
 
+    // 機砲：循環樣本，開火時打開音量
+    n.gun = this._gain(0, n.world); n.gunLp = this._filter('lowpass', 9000, 0.5, n.gun); this._loop(b.gun, n.gunLp);
+
     // 起落架與襟翼作動：液壓馬達聲
     n.motor = this._gain(0, n.world); n.motorF = this._osc('sawtooth', 190, this._filter('bandpass', 620, 1.4, n.motor)); this._osc('triangle', 383, this._gain(0.3, n.motor));
   }
@@ -177,7 +181,7 @@ export class FlightAudioEngine {
 
   /**
    * @param {object} t telemetry
-   * @param {{ mode:string, active:boolean, camera?:{x,y,z}, side?:number, ring?:string|null }} view
+   * @param {{ mode:string, active:boolean, camera?:{x,y,z}, side?:number, ring?:string|null, gun?:boolean }} view
    *   camera：鏡頭在機體座標（+X 右、+Y 上、−Z 前）的位置；active 為飛行中（暫停與選單時淡出）
    */
   update(dt, t, view) {
@@ -212,6 +216,9 @@ export class FlightAudioEngine {
     this._to(n.drag.gain, m.drag * dead, 0.1); this._to(n.dragBp.frequency, 130 + t.tas * 0.7, 0.1);
     this._to(n.ramp.gain, m.ramp * dead, 0.15); this._to(n.rampBp.frequency, m.rampHz, 0.2);
     this._to(n.buffet.gain, m.buffet * dead * 2.2, 0.06); this._to(n.ecs.gain, m.ecs * dead); this._to(n.roll.gain, m.roll * dead * 1.8, 0.05); this._to(n.rollLp.frequency, m.rollHz);
+    this._to(n.gunLp.frequency, 9000 - 7600 * this.inside, 0.05); this._to(n.gun.gain, view.gun && live ? 0.62 : 0, 0.012);
+    if (this._gunOn && !view.gun && live) this._shot('thump', 0.4, 1.3, { lowpass: 1200 });       // 停火的尾音
+    this._gunOn = !!view.gun;
     this._events(dt, t, view, live);
     this._sink = t.verticalSpeed;
   }
@@ -257,6 +264,25 @@ export class FlightAudioEngine {
     else if (e.type === 'chute') this._shot('thump', 0.5 * near, 1.5, { delay: distance / 340, lowpass: 1400 });
     else if (e.type === 'land') this.ring(e.drop.score >= 50 ? 'pass' : 'miss');
     else if (e.type === 'complete' || e.type === 'delivered') this.ring('finish');
+  }
+
+  /** 靶機射擊事件；distance 為爆炸或命中點到鏡頭的距離（m），聲音依音速延後，最多 1.5 秒 */
+  range(e, distance = 0) {
+    if (!this.ctx) return;
+    const far = 1 / (1 + distance / 1400), delay = Math.min(1.5, distance / 340), lp = this.inside > 0.5 ? 900 : Math.max(500, 9000 * far * far);
+    if (e.type === 'bay') { this._shot('thump', 0.32, e.open ? 1.25 : 1, { lowpass: 900 }); this._shot('clunk', 0.4, e.open ? 1.15 : 0.9, { delay: e.open ? 0.02 : 0, lowpass: 1800 }); }
+    else if (e.type === 'release') this._shot('clunk', 0.5, 0.7, { lowpass: 1500 });
+    else if (e.type === 'blast') {
+      const w = Math.min(4, distance / 340); this._shot('blast', 0.3 + 0.9 * far, 0.62, { delay: w, lowpass: lp });
+      if (e.points) { this._tone(1046.5, w, 0.08, 0.1); if (e.result !== 'near') this._tone(1568, w + 0.08, 0.16, 0.1); }
+    } else if (e.type === 'impact') this._shot('blast', 0.2 + 0.6 * far, 0.8, { delay, lowpass: lp });
+    else if (e.type === 'launch') { this._shot('launch', 0.85, e.kind === 'srm' ? 1.15 : 1, { lowpass: this.inside > 0.5 ? 1500 : 0 }); this._shot('clunk', 0.3, 0.8, { lowpass: 1800 }); }
+    else if (e.type === 'kill') { this._shot('blast', 0.35 + 0.65 * far, 0.9 + 0.2 * Math.random(), { delay, lowpass: lp }); this._tone(1046.5, 0.05, 0.08, 0.1); this._tone(1568, 0.12, 0.16, 0.1); }
+    else if (e.type === 'hit') { if (this.now() - (this._ping ?? -1) > 0.045) { this._ping = this.now(); this._shot('ping', 0.3, 0.92 + 0.16 * Math.random()); } }
+    else if (e.type === 'locked') for (const s of [0, 0.09, 0.18]) this._tone(1480, s, 0.06, 0.09, { type: 'square' });
+    else if (e.type === 'reload') { this._shot('clunk', 0.45, 1.2); this._shot('clunk', 0.4, 0.9, { delay: 0.25 }); }
+    else if (e.type === 'low') for (let i = 0; i < 3; i++) this._tone(880, i * 0.2, 0.1, 0.12);
+    else if (e.type === 'finish') this.ring(e.reason === 'time' ? 'finish' : 'miss');
   }
 
   /** 光環事件：通過、錯過、完成 */

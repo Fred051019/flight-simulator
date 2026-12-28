@@ -5,16 +5,16 @@
  * 鍵盤隨時優先：按住某一軸的按鍵時，該軸的手機訊號立即退出，放開後約 0.4 秒淡回。
  *
  * 手機 → 電腦
- *   { t:'c', pitch, roll, yaw, throttle, brake }        30～60 Hz；throttle 只在手指推動推桿時才有值
+ *   { t:'c', pitch, roll, yaw, throttle, brake, gun }       30～60 Hz；throttle 只在手指推動推桿時才有值
  *   { t:'s', afterburner|scramjet|gearDown|flaps|airbrake|ramp: 值 }   開關的目標狀態，重複送也不會出錯
- *   { t:'a', id:'cameraNext' | 'dropCargo' | … }         單次動作
+ *   { t:'a', id:'cameraNext' | 'dropCargo' | 'missile' | … }         單次動作
  *   { t:'p', n }                                        測量往返時間，原樣回傳
  * 電腦 → 手機：見 phoneTelemetry.js
  */
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const AXES = ['pitch', 'roll', 'yaw'];
 const SWITCH = { afterburner: Boolean, scramjet: Boolean, gearDown: Boolean, flaps: (v) => clamp(+v || 0, 0, 1), airbrake: (v) => clamp(+v || 0, 0, 1), ramp: (v) => (v ? 1 : 0) };
-const ACTION = { cameraNext: 'camera', timeNext: 'warpNext', autopilot: 'autopilot', dropCargo: 'dropCargo', primary: 'primary' };
+const ACTION = { cameraNext: 'camera', timeNext: 'warpNext', autopilot: 'autopilot', dropCargo: 'dropCargo', primary: 'primary', missile: 'missile', missileShort: 'missileShort', nextTarget: 'nextTarget', range: 'range' };
 const STALE = 500;                                                      // 毫秒；超過就視為放手
 
 /** 是否由本機伺服器或 Live Server 開啟；雲端頁面無法連到區域網路 */
@@ -33,7 +33,7 @@ export class PhoneLink {
   }
 
   _clear() {
-    this.raw = { pitch: 0, roll: 0, yaw: 0, brake: false }; this.axis = { pitch: 0, roll: 0, yaw: 0 }; this.weight = { pitch: 1, roll: 1, yaw: 1 };
+    this.raw = { pitch: 0, roll: 0, yaw: 0, brake: false, gun: false }; this.axis = { pitch: 0, roll: 0, yaw: 0 }; this.weight = { pitch: 1, roll: 1, yaw: 1 };
     this.lever = null; this.queue = []; this.at = -Infinity;
   }
 
@@ -66,7 +66,7 @@ export class PhoneLink {
   resume() { if (this._saved()) this.connect(); }
 
   _set(state) { this.state = state; this.onChange?.(); }
-  _phone(on) { if (on === this.phone) return; this.phone = on; if (!on) { this.raw = { pitch: 0, roll: 0, yaw: 0, brake: false }; this.lever = null; this.queue = []; } this.onChange?.(); }
+  _phone(on) { if (on === this.phone) return; this.phone = on; if (!on) { this.raw = { pitch: 0, roll: 0, yaw: 0, brake: false, gun: false }; this.lever = null; this.queue = []; } this.onChange?.(); }
 
   _receive(text) {
     let m; try { m = JSON.parse(text); } catch { return; }
@@ -82,7 +82,7 @@ export class PhoneLink {
   accept(m) {
     if (m.t === 'c') {
       for (const k of AXES) this.raw[k] = clamp(Number(m[k]) || 0, -1, 1);
-      this.raw.brake = !!m.brake;
+      this.raw.brake = !!m.brake; this.raw.gun = !!m.gun;
       if (Number.isFinite(m.throttle)) this.lever = clamp(m.throttle, 0, 1);
       this.at = this.now();
     } else if (m.t === 's') { for (const k in SWITCH) if (k in m) this.queue.push({ set: k, value: SWITCH[k](m[k]) }); } else if (m.t === 'a' && Object.hasOwn(ACTION, m.id)) this.queue.push({ action: ACTION[m.id] });
@@ -105,6 +105,7 @@ export class PhoneLink {
     return { pitch: this.axis.pitch * this.weight.pitch, roll: this.axis.roll * this.weight.roll, yaw: this.axis.yaw * this.weight.yaw };
   }
   get brake() { return this.phone && this.raw.brake && this.now() - this.at < STALE; }
+  get gun() { return this.phone && this.raw.gun && this.now() - this.at < STALE; }
   /** 取走推桿的新位置；沒有推動時為 null，因此鍵盤可以隨時接手油門 */
   takeLever() { const v = this.lever; this.lever = null; return v; }
   takeQueue() { return this.queue.splice(0); }

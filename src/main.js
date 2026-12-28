@@ -7,16 +7,19 @@
  *      （物理以 120 Hz 固定步前進，每步經 groundHeight 回呼查詢 world/terrainHeight）
  *   ──位置──▶ world/NavigationSystem.update（經緯度、磁航向、ILS 偏差、風）──▶ audio/ATCSystem（塔台通話）
  *   ──▶ gameplay/CargoSystem.update：棧板滑出與重心寫回 setCargo()，離艙後的降落傘下降、落點與觸地評分
+ *   ──▶ gameplay/TargetRange.update：彈艙、機砲、追蹤飛彈、靶機與計分（只讀取飛機狀態）
  *   ──telemetry、姿態──▶ 3. render/SceneManager.update：
- *      浮動原點 → 飛機 → 攝影機 → 座艙儀表 → 天空 → 地形與機場 → 氣動特效 → 棧板、降落傘與煙霧 → 峽谷光環計分
+ *      浮動原點 → 飛機 → 攝影機 → 座艙儀表 → 天空 → 地形與機場 → 氣動特效 → 棧板、降落傘與煙霧 → 靶機與爆炸 → 峽谷光環計分
  *   ──▶ 4. SceneManager.render ──▶ 5. ui/HUD、ui/FlightPanel ──▶ 6. audio/FlightAudioEngine.update
  */
 import { Vector3 } from 'three';
 import { FlightPhysicsEngine } from './physics/FlightPhysicsEngine.js';
 import { AIRCRAFT_CONFIGS, AIRCRAFT_GROUPS, getAircraftConfig } from './config/AircraftConfigs.js';
-import { groundHeightNED, isWater } from './world/terrainHeight.js';
+import { getSurfaceHeight, groundHeightNED, isWater } from './world/terrainHeight.js';
 import { DROP_ZONES } from './world/dropZones.js';
 import { CargoSystem, HARD_TOUCHDOWN } from './gameplay/CargoSystem.js';
+import { isBomber } from './config/WeaponLayouts.js';
+import { TargetRange } from './gameplay/TargetRange.js';
 import { WaterContact } from './flight/WaterContact.js';
 import { RING_HEIGHT } from './world/canyonCourse.js';
 import { AIRPORTS, AIRPORT_IDS, getAirport } from './world/GlobalAirportDatabase.js';
@@ -26,7 +29,7 @@ import { GeoImagery } from './world/GeoImagery.js';
 import { airportSpec } from './world/AirportBuilder.js';
 import { Autopilot, cruiseMach } from './flight/Autopilot.js';
 import { AtcController, RadioVoice } from './audio/ATCSystem.js';
-import { SPAWNS, airdropInit, carryOver, prepareSpawn } from './flight/spawns.js';
+import { SPAWNS, airdropInit, bombingInit, carryOver, prepareSpawn } from './flight/spawns.js';
 import { SceneManager, QUALITY } from './render/SceneManager.js';
 import { LoadGovernor, LOAD_LEVELS } from './render/LoadGovernor.js';
 import { FrameQueue } from './render/FrameQueue.js';
@@ -71,6 +74,7 @@ const SIZES = { s: { name: '小' }, m: { name: '中' }, l: { name: '大' } };
 const VIEWS = { cockpit: { name: '駕駛艙' }, chase: { name: '追尾' } };
 const CAPTIONS = { on: { name: '顯示' }, off: { name: '隱藏' } };
 const RINGS = { 80: { name: '低 80 m' }, 120: { name: '中 120 m' }, 180: { name: '高 180 m' }, 240: { name: '很高 240 m' } };
+const BOMBING = { name: '轟炸靶場', training: true };
 const AIRDROP = { name: '低空空投', hint: '目標在正前方 7.5 公里，按 O 開貨艙門', training: true };
 const CARGO_MODES = { freight: { name: '貨運' }, airdrop: { name: '空投' }, empty: { name: '空機' } };
 const TRAINING = 'TRAIN', WARPS = [1, 4, 16];
@@ -106,7 +110,7 @@ let keySettings = null;
 const TOUCH_NAMES = { ramp: '艙門', autopilot: '自駕' };
 /** 操作提示：鍵盤說按鍵，觸控說按鈕名稱 */
 const how = (id) => (TOUCH ? `點「${TOUCH_NAMES[id]}」` : `按 ${bindings.short(id)}`);
-const nav = new NavigationSystem(), water = new WaterContact(), autopilot = new Autopilot(groundHeightNED), atc = new AtcController(), cargo = new CargoSystem(groundHeightNED, (n, e) => isWater(e, -n)), radio = new RadioVoice(audio), geo = new GeoData(), imagery = new GeoImagery(geo);
+const nav = new NavigationSystem(), water = new WaterContact(), autopilot = new Autopilot(groundHeightNED), atc = new AtcController(), cargo = new CargoSystem(groundHeightNED, (n, e) => isWater(e, -n)), radio = new RadioVoice(audio), range = new TargetRange(getSurfaceHeight, Math.random, isWater), geo = new GeoData(), imagery = new GeoImagery(geo);
 
 const toast = (text, ms = 2600) => { app.toast = { text, until: performance.now() + ms }; };
 
@@ -121,16 +125,21 @@ const actions = {
   ringUp: () => setRing(app.scene.challenge.height + RING_HEIGHT.step, true),
   ringDown: () => setRing(app.scene.challenge.height - RING_HEIGHT.step, true),
   pause: () => { if (app.state === 'flying') app.state = 'paused'; else if (app.state === 'paused') app.state = 'flying'; else if (app.state === 'ready') begin(); else if (app.state === 'menu') resume(); },
-  restart: () => startFlight(),
+  restart: () => again(),
   mute: () => { const m = audio.toggleMute(); store.set('muted', m ? '1' : ''); showSound(); if (app.state !== 'ready') toast(m ? '已靜音' : '聲音開啟', 1200); },
   fcs: () => { const m = ['NORMAL', 'UNLIMITED', 'DIRECT']; app.sim.setFcsMode(m[(m.indexOf(app.sim.fcs.mode) + 1) % 3]); toast(`飛控：${FCS_NAME[app.sim.fcs.mode]}`, 1600); },
   brake: () => { if (cargo.active && app.state === 'flying' && !app.sim.telemetry.onGround) actions.dropCargo(); },      // 地面上同一個鍵是輪煞
   dropCargo: () => { if (app.state !== 'flying' || app.sim.crashed) return; const why = cargo.release(app.sim); if (why) toast(why === '先打開貨艙門' ? `先打開貨艙門：${how('ramp')}` : why, 2200); },
+  range: () => toggleRange(),
+  gun: () => { if (app.state === 'flying' && !range.armed) rangeHint(); },
+  ramp: () => { const w = range.weapons; if (app.state === 'flying' && range.armed && !w.hasBay) toast('這架飛機的飛彈都掛在外面，沒有彈艙', 1800); else if (app.state === 'flying' && range.armed) toast(input.state.ramp ? '彈艙開啟' : '彈艙關閉', 1400); },
+  missile: () => fire(range.bombing ? 'bomb' : 'lrm'), missileShort: () => fire('srm'),
+  nextTarget: () => { if (app.state === 'flying') range.next(); },
   autopilot: () => (autopilot.on ? releaseAutopilot('自動駕駛解除') : engageAutopilot()),
   warpUp: () => setWarp(WARPS[Math.min(2, WARPS.indexOf(nav.warp) + 1)]), warpDown: () => setWarp(WARPS[Math.max(0, WARPS.indexOf(nav.warp) - 1)]),
   skip: () => skipToApproach(),
   warpNext: () => setWarp(WARPS[(WARPS.indexOf(nav.warp) + 1) % 3]),
-  primary: () => { if (app.state === 'ready') begin(); else if (app.state === 'flying' && app.crashShown) startFlight(); else if (app.state === 'paused') app.state = 'flying'; else if (app.state === 'menu') resume(); },   // 手機中央的大按鈕
+  primary: () => { if (app.state === 'ready') begin(); else if (app.state === 'flying' && app.crashShown) again(); else if (app.state === 'paused') app.state = 'flying'; else if (app.state === 'menu') resume(); },   // 手機中央的大按鈕
   menu: () => { if (keySettings?.isOpen) keySettings.close(); else if (app.state === 'menu') resume(); else if (app.state !== 'loading') openMenu(); },
   spawn1: () => startFlight('runway'), spawn2: () => startFlight('cruise'), spawn3: () => startFlight('canyon'), spawn4: () => startFlight('strato'),
 };
@@ -180,6 +189,7 @@ function followRoute() {
 
 /** 空中更改目的地：以目前位置重新規劃，保留姿態、速度與系統狀態 */
 async function reroute() {
+  range.stop(); renderRange();
   const { sim, scene } = app, s = { ...nav.state }, a = getAirport(choice.dep), b = getAirport(choice.arr), held = autopilot.on;
   app.state = 'loading'; radio.stop();
   try {
@@ -221,6 +231,7 @@ function releaseAutopilot(text) { autopilot.disengage(); nav.warp = 1; input.hol
 function setWarp(v) {
   if (!app.started || v === nav.warp) return;
   if (v > 1) {
+    if (range.active) { toast(`${rangeName()}時只能用 1x`); return; }
     const why = nav.warpBlock(app.sim.telemetry);
     if (why) { toast(why); return; }
     if (!autopilot.on && !engageAutopilot(true)) return;               // 加速時間時由自動駕駛保持航線
@@ -235,6 +246,7 @@ async function skipToApproach() {
   const { sim, scene } = app, why = nav.skipBlock(sim.telemetry);
   if (why) { toast(why); return; }
   if (app.state === 'menu') resume();
+  range.stop(); renderRange();
   app.state = 'loading'; radio.stop();
   try {
     autopilot.disengage(); nav.warp = 1;
@@ -324,6 +336,73 @@ function cargoEvents(list) {
   }
 }
 
+/* ───────── 靶機射擊 ───────── */
+
+/** 轟炸機玩對地轟炸，其他軍用機打靶機 */
+const rangeName = () => (range.bombing ? '對地轟炸' : '靶機射擊');
+const rangeHint = () => toast(!range.armed ? '這架飛機沒有武器：請改選戰機或轟炸機' : TOUCH ? `點「${range.bombing ? '靶場' : '靶機'}」開始${rangeName()}` : `按 ${bindings.short('range')} 開始${rangeName()}`, 2200);
+
+/** 發射飛彈；沒有開始靶機射擊時直飛出去，不消耗彈藥 */
+function fire(kind) {
+  if (app.state !== 'flying' || app.sim.crashed) return;
+  if (!range.armed) { rangeHint(); return; }
+  if (range.bombing && kind !== 'bomb') { toast('轟炸機沒有掛載飛彈', 1600); return; }
+  if (nav.warp > 1) { toast('時間加速時不能使用武器', 1600); return; }
+  const why = range.launch(kind); if (why) toast(why, 1600);
+}
+
+/** 開始或結束一局；在地面或墜毀後先傳送到空中 3,000 m */
+async function toggleRange() {
+  if (app.state === 'loading') return;
+  if (app.state === 'menu') resume();
+  if (range.active) { range.stop(); renderRange(); toast(`${rangeName()}已結束`, 1800); return; }
+  if (!range.armed) { rangeHint(); return; }
+  if (range.bombing) await startFlight('bombing');                 // 靶場固定在虛構的試飛場
+  else if (!app.started || app.sim.crashed || app.sim.telemetry.onGround || app.sim.telemetry.agl < 150) await startFlight('air');
+  if (app.state === 'paused') app.state = 'flying';
+  beginRange();
+}
+
+const bestKey = () => `${range.bombing ? 'bomb' : 'range'}_${app.sim.cfg.id}`;
+function beginRange() {
+  if (app.state !== 'flying' || !range.armed) return;
+  if (autopilot.on) releaseAutopilot();
+  nav.warp = 1; app.bestRange = Number(store.get(bestKey(), '0')) || 0;
+  app.scene.range.reset(); range.start(app.sim); renderRange();
+  if (range.bombing) toast(`沿航線飛越地面靶，把靶移到瞄準圈中央再投彈：${TOUCH ? '點「炸彈」' : `${bindings.short('missile')} 投彈，${bindings.short('camera')} 切換到投彈瞄準視角`}。接近時彈艙會自動開啟`, 9000);
+  else toast(TOUCH ? '3 分鐘內擊落越多越好：按住「機砲」射擊，鎖定後點飛彈' : `3 分鐘內擊落越多越好：${bindings.short('gun')} 機砲、${range.weapons.kinds.map((k) => `${bindings.short(k === 'lrm' ? 'missile' : 'missileShort')} ${range.weapons.name(k)}`).join('、')}、${bindings.short('nextTarget')} 切換目標`, 7000);
+}
+
+/** 重新開始：剛才在玩靶機射擊時，直接再來一局 */
+async function again() {
+  const round = range.state !== 'idle';
+  await startFlight(round ? (range.bombing ? 'bombing' : 'air') : undefined);
+  if (round) beginRange();
+}
+
+/** 按鈕只在軍用機顯示 */
+function renderRange() {
+  const name = rangeName(), short = range.bombing ? '轟炸' : '靶機';
+  $('goRange').hidden = !range.armed; $('goRange').textContent = name;
+  const b = $('spawns').querySelector('[data-key=range]'); if (b) { b.hidden = !range.armed; b.setAttribute('aria-pressed', String(range.active)); b.setAttribute('aria-label', name); b.querySelector('.l').textContent = name; b.querySelector('.s').textContent = short; }
+}
+
+function rangeEvents(list) {
+  if (!list.length) return;
+  app.scene.range.events(list);
+  const eye = app.scene.eye;
+  for (const e of list) {
+    const d = e.x === undefined ? 0 : Math.hypot(e.x - eye.x, e.y - eye.y, e.z - eye.z);
+    audio.range(e, d);
+    if (e.type === 'launch') app.scene.cameraController.shake(0.18);
+    else if (e.type === 'kill') { if (d < 900) app.scene.cameraController.shake(0.45 * (1 - d / 900)); toast(`擊落！+${e.points}${e.combo > 1 ? `（連擊 ×${e.combo}）` : ''}`, 1800); }
+    else if (e.type === 'blast') {
+      if (d < 2500) app.scene.cameraController.shake(0.3 * (1 - d / 2500));
+      if (range.active) toast(e.result ? `${{ direct: '正中靶心', hit: '命中', near: '近失' }[e.result]}：距中心 ${Math.round(e.distance)} m，+${e.points}${e.combo > 1 ? `（連擊 ×${e.combo}）` : ''}` : '沒有命中', 2600);
+    } else if (e.type === 'finish') { if (e.score > app.bestRange) store.set(bestKey(), e.score); renderRange(); }
+  }
+}
+
 /** 操作提示與一般提醒：放在角落的訊息欄 */
 let shownNote = '';
 function updateNote(flying) {
@@ -355,6 +434,7 @@ async function setAircraft(id) {
   panel.setAircraft(config);
   audio.setAircraft(config);
   cargo.setAircraft(config);
+  range.setAircraft(config); renderRange();
   $('about').textContent = ABOUT[id] ?? '';
   renderHints();
 }
@@ -386,9 +466,11 @@ function resume() { show(app.started ? 'flying' : 'ready'); document.activeEleme
 async function startFlight(id = choice.start, keep = false) {
   if (app.state === 'loading') return;
   if (id === 'airdrop' && (!getAircraftConfig(choice.aircraft).cargo || choice.cargo !== 'airdrop')) id = 'runway';
-  const spawn = id === 'airdrop' ? AIRDROP : SPAWNS[id];
+  if (id === 'bombing' && !isBomber(choice.aircraft)) id = 'air';
+  const spawn = id === 'airdrop' ? AIRDROP : id === 'bombing' ? BOMBING : SPAWNS[id];
   audio.unlock();                                               // 由點擊或按鍵觸發，瀏覽器才允許發聲
   const from = app.sim, wasFlying = app.started && !from.crashed;
+  range.stop(); renderRange();                                  // 傳送、換機後座標不連續，結束目前這一局
   app.state = 'loading';
   $('start').hidden = true;
   radio.stop();
@@ -399,7 +481,7 @@ async function startFlight(id = choice.start, keep = false) {
     const swap = keep && wasFlying && !from.telemetry.onGround && from.telemetry.agl > 30 ? { t: { ...from.telemetry }, pose: { ...from.getThreePose().position } } : null;
     if (from.cfg.id !== choice.aircraft) await setAircraft(choice.aircraft);
     loadCargo();
-    const { sim, scene } = app, plan = swap ? { ...carryOver(sim.cfg, swap.t, swap.pose, cargo.mass), input: null } : id === 'airdrop' ? { init: airdropInit(sim.cfg, cargo.zone, cargo.mass), notes: [] } : prepareSpawn(sim.cfg, id, groundHeightNED, nav, cargo.mass);
+    const { sim, scene } = app, plan = swap ? { ...carryOver(sim.cfg, swap.t, swap.pose, cargo.mass), input: null } : id === 'airdrop' ? { init: airdropInit(sim.cfg, cargo.zone, cargo.mass), notes: [] } : id === 'bombing' ? { ...bombingInit(sim.cfg), input: null } : prepareSpawn(sim.cfg, id, groundHeightNED, nav, cargo.mass);
     if (!swap) choice.start = id;
     sim.reset({ ...plan.init, cargo: { mass: cargo.mass, x: sim.cfg.cargo?.loadX ?? 0 } });
     cargo.apply(sim);
@@ -493,6 +575,12 @@ function buildUI() {
     b.addEventListener('click', () => { b.blur(); startFlight(id); });
     $('spawns').append(b);
   }
+  { // 靶機射擊：與出生點放在同一列，只有軍用機顯示
+    const b = el('button', '', { type: 'button', title: '靶機射擊：3 分鐘計分（軍用機）' });
+    b.dataset.key = 'range'; b.append(el('kbd', '8'), el('span', '靶機射擊', { className: 'l' }), el('span', '靶機', { className: 's' })); b.setAttribute('aria-label', '靶機射擊');
+    b.addEventListener('click', async () => { b.blur(); audio.unlock(); await changeAircraft.job; toggleRange(); });
+    $('spawns').append(b); renderRange();
+  }
   $('dep').append(...AIRPORT_IDS.map((i) => new Option(`${i}　${AIRPORTS[i].name}`, i)), new Option('試飛場（四種地貌與峽谷）', TRAINING));
   $('arr').append(...AIRPORT_IDS.map((i) => new Option(`${i}　${AIRPORTS[i].name}`, i)));
   for (const k of ['dep', 'arr']) $(k).addEventListener('change', (e) => { e.target.blur(); changeAirport(k, e.target.value); });
@@ -513,9 +601,10 @@ function buildUI() {
   $('zone').addEventListener('change', (e) => { e.target.blur(); changeCargo('zone', e.target.value); });
   $('toZone').addEventListener('click', async () => { $('toZone').blur(); audio.unlock(); await changeAircraft.job; startFlight('airdrop'); });
   $('go').addEventListener('click', async () => { audio.unlock(); if (TOUCH) enterTouch(); await changeAircraft.job; begin(); });
+  $('goRange').addEventListener('click', async () => { audio.unlock(); if (TOUCH) enterTouch(); await changeAircraft.job; toggleRange(); });
   $('resume').addEventListener('click', resume);
-  $('again').addEventListener('click', () => startFlight());
-  $('retry').addEventListener('click', () => startFlight());
+  $('again').addEventListener('click', () => again());
+  $('retry').addEventListener('click', () => again());
   $('toMenu').addEventListener('click', openMenu);
   $('openMenu').addEventListener('click', () => { $('openMenu').blur(); actions.menu(); });
   $('mute').addEventListener('click', () => { $('mute').blur(); audio.unlock(); actions.mute(); });
@@ -573,7 +662,7 @@ function updateTouch() {
   if (document.body.dataset.phase !== s) document.body.dataset.phase = s;
   if (!app.sim?.telemetry.warnings || !input.touch) return;
   input.touch.suspended = autopilot.on;
-  input.touch.show({ t: app.sim.telemetry, input: autopilot.on ? { ...input.state, ...app.sim.input } : { ...app.sim.input, ...input.state }, config: app.sim.cfg, cargo: cargo.active, paused: app.state === 'paused', autopilot: autopilot.on, warp: nav.warp, route: nav.active });
+  input.touch.show({ t: app.sim.telemetry, input: autopilot.on ? { ...input.state, ...app.sim.input } : { ...app.sim.input, ...input.state }, config: app.sim.cfg, cargo: cargo.active, paused: app.state === 'paused', autopilot: autopilot.on, warp: nav.warp, route: nav.active, range });
 }
 
 /** 按鍵提示：依目前的按鍵設定與機型產生 */
@@ -582,7 +671,7 @@ function renderHints() {
   const rows = [
     [k('pitchDown', 'pitchUp'), '推桿 / 拉桿'], [k('rollLeft', 'rollRight'), '左滾 / 右滾'], [k('yawLeft', 'yawRight'), '左舵 / 右舵'], [k('throttleUp', 'throttleDown'), '油門增 / 減'],
     ...(c?.propulsion.thrustWet ? [[k('afterburner'), '後燃器']] : []), ...(c?.propulsion.scramjet ? [[k('scramjet'), '超燃衝壓']] : []), ...(c?.geometry.swing ? [[k('wing'), '主翼']] : []),
-    [k('gear', 'flaps', 'airbrake'), `起落架 / 襟翼 / ${c?.devices?.chute ? '減速板（落地放減速傘）' : c?.category === 'airliner' ? '擾流板' : '減速板'}`], ...(c?.cargo ? [[k('ramp', 'brake'), '貨艙門 / 空投（地面為輪煞）']] : c?.devices?.ramp ? [[k('ramp', 'brake'), '機腹艙門 / 輪煞']] : [[k('brake'), '輪煞']]), [k('camera', 'fcs'), '視角 / 飛控模式'], ...(choice.dep === TRAINING ? [] : [[k('autopilot', 'skip'), '自動駕駛 / 跳轉進場'], [k('warpDown', 'warpUp'), '時間倍速']]), [k('mute', 'ui'), '靜音 / 隱藏介面'], ['Esc', '設定'],
+    [k('gear', 'flaps', 'airbrake'), `起落架 / 襟翼 / ${c?.devices?.chute ? '減速板（落地放減速傘）' : c?.category === 'airliner' ? '擾流板' : '減速板'}`], ...(c?.cargo ? [[k('ramp', 'brake'), '貨艙門 / 空投（地面為輪煞）']] : c?.devices?.ramp ? [[k('ramp', 'brake'), '機腹艙門 / 輪煞']] : [[k('brake'), '輪煞']]), ...(c?.armed ? [[k('range', 'nextTarget'), `${rangeName()} / 換目標`], range.bombing ? [k('missile'), '投彈'] : [k('gun', 'missile', ...(range.weapons.max('srm') ? ['missileShort'] : [])), `機砲 / ${range.weapons.kinds.map((q) => range.weapons.name(q)).join(' / ')}`], ...(range.weapons.hasBay && !c.devices.ramp ? [[k('ramp'), '彈艙門']] : [])] : []), [k('camera', 'fcs'), '視角 / 飛控模式'], ...(choice.dep === TRAINING ? [] : [[k('autopilot', 'skip'), '自動駕駛 / 跳轉進場'], [k('warpDown', 'warpUp'), '時間倍速']]), [k('mute', 'ui'), '靜音 / 隱藏介面'], ['Esc', '設定'],
   ];
   $('hintRows').replaceChildren(...rows.map(([a, b]) => { const r = el('tr', ''); r.append(el('th', a), el('td', b)); return r; }));
 }
@@ -614,7 +703,7 @@ function updatePhone(dt) {
   phone.suspended = autopilot.on;
   if (!phone.phone || !app.sim?.telemetry.warnings) return;
   const note = app.toast && performance.now() < app.toast.until ? app.toast.text : '';
-  for (const m of phoneFeed.update(dt, { state: app.state, sim: app.sim, warp: nav.warp, autopilot: autopilot.on, note, view: app.scene?.cameraController.mode, drops: cargo.drops.length })) phone.send(m);
+  for (const m of phoneFeed.update(dt, { state: app.state, sim: app.sim, warp: nav.warp, autopilot: autopilot.on, note, view: app.scene?.cameraController.mode, drops: cargo.drops.length, range })) phone.send(m);
 }
 
 /** 單幀；抽成函式以便測試時手動推進 */
@@ -635,6 +724,8 @@ export function frame(dt) {
     }
     if (autopilot.done) { autopilot.done = false; toast(`已降落${nav.arr.name}。選擇下一個目的地可繼續飛行`, 8000); }
     cargoEvents(cargo.update(dt * warp, sim, nav));             // 貨艙：棧板、降落傘、觸地評分
+    rangeEvents(range.update(dt, sim, { gun: range.active ? input.trigger : input.gun && warp === 1, bay: !!input.state.ramp && range.weapons.hasBay }));  // 武器與靶機射擊
+    input.bay = range.weapons.demand;
     const call = atc.update(dt * warp, t);
     if (call) radio.play(call);
     followRoute();
@@ -657,10 +748,10 @@ export function frame(dt) {
   if (flying) {
     hud.draw(sim.telemetry, {
       ...(mode === 'cockpit' ? scene.headUpGeometry(box.clientWidth, box.clientHeight) : {}), overlay: !app.bare && app.overlay[mode === 'cockpit' ? 'cockpit' : 'outside'],
-      touch: TOUCH, top: app.bare || TOUCH ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim });
+      touch: TOUCH, top: app.bare || TOUCH ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim, range, bestRange: app.bestRange, keys: { again: TOUCH ? `點「${range.bombing ? '靶場' : '靶機'}」再來一局` : `按 ${bindings.short('range')} 再來一局` } });
     panel.update(dt, sim.telemetry, sim.input);
   } else hud.clear();
-  audio.update(dt, sim.telemetry, { mode, active: app.state === 'flying', ring: events.ring, ...listener(scene) });   // 6. 聲音
+  audio.update(dt, sim.telemetry, { mode, active: app.state === 'flying', ring: events.ring, gun: range.firing, ...listener(scene) });   // 6. 聲音
 }
 
 /** 連續低於 24 fps 時自動降一級畫質；使用者自選後不再介入 */
@@ -697,7 +788,7 @@ async function boot() {
   }
   if (TOUCH) { app.scene.cameraController.chaseZoom = 0.74; if (choice.quality === 'mobile') app.scene.setLoad(LOAD_LEVELS[load.level]); }   // 小螢幕：鏡頭靠近一點
   app.scene.atmosphere.setTimeOfDay(choice.time);
-  app.scene.cargoSystem = cargo;
+  app.scene.cargoSystem = cargo; app.scene.rangeSystem = range;
   buildUI();
   try { audio.prepare(); } catch (e) { console.warn('無法合成音效樣本', e); }
   progress('生成地形', 0.2);
@@ -717,5 +808,5 @@ async function boot() {
   });
 }
 
-window.flightSim = { app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, load, ACTIONS };
+window.flightSim = { app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, range, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, load, ACTIONS };
 boot();

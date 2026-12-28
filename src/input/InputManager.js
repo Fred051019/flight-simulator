@@ -31,6 +31,8 @@ export class InputManager {
     this.pads = [];
     this.padBlocked = false;                  // 頁面的權限政策不允許讀取手把
     this.enabled = false;
+    this.trigger = this.gun = false;          // 機砲：靶機射擊時專用鍵或輪煞鍵都算（trigger），平時只認專用鍵（gun）
+    this.bay = false;                         // WeaponSystem 要求開啟機腹艙門（大型軍機），由 main.js 指定
     this.phone = new PhoneLink();
     this.touch = null;                        // 觸控裝置由 main.js 指定，見 TouchControls.js
     this.pad = this._loadPad();
@@ -55,14 +57,14 @@ export class InputManager {
     const id = this.bindings.actionOf(e.code);
     // Ctrl 可能被當成油門：此時 Ctrl+S、Ctrl+D 等組合視為同時按住兩鍵，不觸發瀏覽器功能
     if (e.ctrlKey && !this.down.has('throttleDown') && !this.down.has('throttleUp') && !e.code.startsWith('Control')) return;
-    if (!id || (!this.enabled && !/^(spawn|mute|ui)/.test(id))) return;
+    if (!id || (!this.enabled && !/^(spawn|mute|ui|range)/.test(id))) return;
     e.preventDefault();
     if (e.repeat) return;
     if (this.enabled) { this.codes.set(e.code, id); this.down.add(id); }
     this._press(id);
   }
 
-  release() { this.touch?.release(); this.down.clear(); this.codes.clear(); this.padHeld.clear(); }
+  release() { this.trigger = this.gun = this.bay = false; this.touch?.release(); this.down.clear(); this.codes.clear(); this.padHeld.clear(); }
 
   /** 以模擬器目前的輸入為起點，避免重置後油門跳動；extra 為出生點指定的初始操作 */
   reset(input, extra) {
@@ -84,7 +86,7 @@ export class InputManager {
     else if (id === 'gear') s.gearDown = !s.gearDown;
     else if (id === 'flaps') s.flaps = s.flaps >= 1 ? 0 : s.flaps + 0.5;
     else if (id === 'airbrake') s.airbrake = s.airbrake ? 0 : 1;
-    else if (id === 'ramp') s.ramp = s.ramp ? 0 : 1;
+    else if (id === 'ramp') { s.ramp = s.ramp ? 0 : 1; this.onAction('ramp'); }
     else if (id === 'wing') s.wing = WING_MODES[(WING_MODES.indexOf(s.wing) + 1) % 3];
     else this.onAction(id);
   }
@@ -148,6 +150,7 @@ export class InputManager {
     if (s.afterburner && (change < -0.05 || (lever && s.throttle < 0.9))) s.afterburner = false;          // 收油門即關閉後燃器
     if (s.afterburner) s.throttle = 1;
     const brake = held('brake');
-    sim.setInput({ ...out, ...s, brake: brake ? 1 : 0, reverse: brake });
+    this.gun = held('gun') || this.phone.gun || !!this.touch?.brake; this.trigger = this.gun || brake;
+    sim.setInput({ ...out, ...s, ramp: this.bay ? 1 : s.ramp, brake: brake ? 1 : 0, reverse: brake });
   }
 }

@@ -87,3 +87,47 @@ export function clunk(rate, seed = 44) {
   for (let i = 0; i < n; i++) { const t = i / rate; let v = (r() - 0.5) * 0.5 * Math.exp(-t * 90); for (const [f, g, k] of modes) v += g * Math.sin(6.283185 * f * t) * Math.exp(-t * k); d[i] = v * Math.min(1, t * 900); }
   return normalize(d, 0.9);
 }
+
+/** 機砲連射的循環樣本：1 秒 20 發，每發為爆音加短促低頻，首尾相接 */
+export function gunLoop(rate, perSecond = 20, seed = 55) {
+  const n = rate, d = new Float32Array(n), r = rng(seed), gap = Math.round(rate / perSecond), len = Math.round(rate * 0.14);
+  for (let s = 0; s < perSecond; s++) {
+    const g = 0.88 + 0.24 * r(), f0 = 165 + 30 * r(); let p = 0, l = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / rate; p += 6.283185 * (58 + f0 * Math.exp(-t * 60)) / rate; l += (r() * 2 - 1 - l) * (0.12 + 0.6 * Math.exp(-t * 130));
+      d[(s * gap + i) % n] += g * (Math.sin(p) * 0.8 * Math.exp(-t * 34) + l * 1.5 * Math.exp(-t * 46)) * Math.min(1, t * 2500);
+    }
+  }
+  for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * 1.3);
+  return normalize(d, 0.9);
+}
+
+/** 飛彈離架：點火爆音，接著是由近而遠、音調下滑的噴流聲 */
+export function missileLaunch(rate, seed = 66) {
+  const n = Math.round(rate * 2.2), d = new Float32Array(n), r = rng(seed); let a = 0, b = 0, h = 0, p = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, k = 0.05 + 0.4 * Math.exp(-t * 2.6), x = r() * 2 - 1;
+    a += (x - a) * k; b += (a - b) * k; h += (b - h) * 0.012; p += 6.283185 * (46 + 70 * Math.exp(-t * 11)) / rate;
+    d[i] = (b - h) * 2.2 * Math.min(1, t * 22) * Math.exp(-t * 1.3) + Math.sin(p) * 0.6 * Math.min(1, t * 300) * Math.exp(-t * 8) + x * 0.5 * Math.min(1, t * 900) * Math.exp(-t * 55);
+  }
+  return normalize(d, 0.95);
+}
+
+/** 空中爆炸：陡峭的衝擊、低頻轟鳴與零星碎裂聲 */
+export function explosion(rate, seed = 88) {
+  const n = Math.round(rate * 2.8), d = new Float32Array(n), r = rng(seed); let l = 0, m = 0, h = 0, p = 0, c = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, x = r() * 2 - 1, k = 0.008 + 0.3 * Math.exp(-t * 9);
+    l += (x - l) * k; m += (l - m) * k; h += (m - h) * 0.002; p += 6.283185 * (30 + 75 * Math.exp(-t * 13)) / rate;
+    if (r() < 9 / rate * Math.exp(-t * 1.2)) c = 1; c *= 0.9975;
+    d[i] = Math.tanh(((m - h) * (3 + 9 * Math.min(1, t * 5)) * Math.exp(-t * 1.5) + Math.sin(p) * Math.exp(-t * 5.5) + x * 0.8 * Math.exp(-t * 42) + x * c * 0.1 * Math.exp(-t * 1.4)) * Math.min(1, t * 1500) * 1.5);
+  }
+  return normalize(d, 0.95);
+}
+
+/** 砲彈命中靶機的金屬聲 */
+export function hitPing(rate, seed = 99) {
+  const n = Math.round(rate * 0.22), d = new Float32Array(n), r = rng(seed), modes = [[830, 1, 26], [1940, 0.6, 34], [3170, 0.4, 48]];
+  for (let i = 0; i < n; i++) { const t = i / rate; let v = (r() * 2 - 1) * 0.9 * Math.exp(-t * 120); for (const [f, g, k] of modes) v += g * Math.sin(6.283185 * f * t) * Math.exp(-t * k); d[i] = v * Math.min(1, t * 2000); }
+  return normalize(d, 0.9);
+}

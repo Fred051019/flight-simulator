@@ -100,6 +100,9 @@ export function carryOver(config, t, pose, cargo = 0) {
 /** 空投進場速度（m/s，指示空速）：依總重調整，並保持在 180 節的釋放上限以下 */
 export const dropSpeedOf = (config, mass) => Math.min(86, Math.max(config.cargo.dropSpeed * 0.92, config.cargo.dropSpeed * Math.sqrt(mass / config.speeds.refMass)));
 
+/** 對地轟炸的起點：試飛場南方的低地 */
+export const bombingInit = (config) => fit(config, { north: -9500, east: -6000, altitude: 1200, heading: 165, speed: 185, fuel: config.mass.maxFuel * 0.3 });
+
 /** 空投任務的起點：距目標區 7.5 km，對準建議航向，高度為目標區上方 250 m */
 export function airdropInit(config, zone, cargo) {
   const fuel = config.mass.maxFuel * 0.2, h = (zone.heading * Math.PI) / 180, altitude = zone.ground + RUN_IN_HEIGHT, mass = config.mass.empty + config.mass.payload + fuel + cargo;

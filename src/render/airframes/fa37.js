@@ -96,5 +96,9 @@ export function buildTalon(config) {
       braces: [{ to: [1.1, -0.45, 1.35], at: 0.45 }],
       bays: [{ dir: 'y', u: [0.72, 1.74], z: [-0.45, 1.75], d: [-0.95, -0.02], roof: 0.02, vee: 0.15, doors: [{ k: [0, 0.45], hinge: 'lo', open: 1.4 }, { k: [0.45, 1], hinge: 'hi', open: 1.5 }] }] },
   });
+  // 武器艙：機腹左右各一
+  b.bays([
+    { name: 'MAIN', dir: 'y', both: true, u: [0.05, 0.98], z: [-5.1, -0.7], d: [-1.0, -0.14], roof: -0.14, vee: 0.14, doors: [{ k: [0, 0.5], hinge: 'lo', open: 1.65 }, { k: [0.5, 1], hinge: 'hi', open: 1.65 }] },
+  ]);
   return b.finish();
 }

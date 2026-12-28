@@ -12,8 +12,8 @@ export const curve = (v, expo = 0.45) => v * (1 - expo + expo * v * v);
 
 /** 標準配置手把（Xbox、PlayStation）的按鈕 → 動作；LT/RT 另作油門 */
 export const PAD_BUTTONS = Object.freeze({ 0: 'afterburner', 1: 'airbrake', 2: 'gear', 3: 'flaps', 4: 'brake', 5: 'camera', 8: 'restart', 9: 'pause', 10: 'fine', 11: 'glance', 12: 'scramjet', 13: 'wing', 14: 'fcs', 15: 'mute' });
-/** 飛行搖桿：板機為輪煞，其餘依序 */
-export const STICK_BUTTONS = Object.freeze({ 0: 'brake', 1: 'afterburner', 2: 'camera', 3: 'glance', 4: 'gear', 5: 'flaps', 6: 'airbrake', 7: 'fcs', 8: 'scramjet', 9: 'wing', 10: 'pause', 11: 'restart' });
+/** 飛行搖桿：板機為輪煞（靶機射擊時在空中為機砲），其餘依序 */
+export const STICK_BUTTONS = Object.freeze({ 0: 'brake', 1: 'afterburner', 2: 'camera', 3: 'glance', 4: 'gear', 5: 'flaps', 6: 'airbrake', 7: 'fcs', 8: 'scramjet', 9: 'wing', 10: 'pause', 11: 'restart', 12: 'missile', 13: 'nextTarget' });
 
 export const PAD_DEFAULTS = Object.freeze({ deadzone: 0.1, axes: { roll: 'auto', pitch: 'auto', yaw: 'auto', throttle: 'auto' }, invert: { roll: false, pitch: false, yaw: false, throttle: false } });
 

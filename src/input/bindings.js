@@ -20,9 +20,14 @@ export const ACTIONS = Object.freeze({
   flaps: { label: '襟翼', group: '機體', keys: ['KeyF'] },
   airbrake: { label: '減速板（B-52H 落地後放減速傘）', group: '機體', keys: ['KeyB'] },
   brake: { label: '輪煞與反推／空投釋放（運輸機飛行中）', group: '機體', keys: ['Space'] },
-  ramp: { label: '貨艙門（C-5M、C-17）／機腹艙門（大型軍機）', group: '機體', keys: ['KeyO'] },
+  ramp: { label: '貨艙門（運輸機）／彈艙門（F-22、F-35A 等）', group: '機體', keys: ['KeyO'] },
   wing: { label: '主翼：自動 / 展開 / 收起（F/A-37、B-1B）', group: '機體', keys: ['KeyN'] },
   fcs: { label: '飛控模式', group: '機體', keys: ['KeyV'] },
+  range: { label: '靶機射擊：開始 / 結束（軍用機）', group: '武器與靶機', keys: ['Digit8'] },
+  gun: { label: '機砲（按住；空中也可用輪煞鍵）', group: '武器與靶機', keys: ['Enter', 'KeyL'] },
+  missile: { label: '發射中程飛彈（AIM-120）／轟炸機投彈', group: '武器與靶機', keys: ['KeyI'] },
+  missileShort: { label: '發射短程飛彈（AIM-9X）', group: '武器與靶機', keys: ['Semicolon'] },
+  nextTarget: { label: '切換目標', group: '武器與靶機', keys: ['KeyY'] },
   autopilot: { label: '自動駕駛', group: '航線', keys: ['KeyK'] },
   warpUp: { label: '時間加速：1x → 4x → 16x', group: '航線', keys: ['Period'] },
   warpDown: { label: '時間減速', group: '航線', keys: ['Comma'] },
@@ -65,7 +70,11 @@ export class Bindings {
     this.map = this._defaults();
     try {
       const saved = JSON.parse(store.get(SLOT, 'null'));
-      if (saved) for (const id in ACTIONS) if (Array.isArray(saved[id])) this.map[id] = saved[id].filter((c) => typeof c === 'string' && canBind(c)).slice(0, 2);
+      if (saved) {
+        for (const id in ACTIONS) if (Array.isArray(saved[id])) this.map[id] = saved[id].filter((c) => typeof c === 'string' && canBind(c)).slice(0, 2);
+        const used = new Set(Object.keys(ACTIONS).filter((id) => Array.isArray(saved[id])).flatMap((id) => this.map[id]));
+        for (const id in ACTIONS) if (!Array.isArray(saved[id])) this.map[id] = this.map[id].filter((c) => !used.has(c));   // 新版才有的動作不搶走玩家已指定的按鍵
+      }
     } catch { /* 設定毀損時使用預設值 */ }
     this._index();
   }

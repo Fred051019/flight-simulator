@@ -105,6 +105,7 @@ button[aria-pressed=true] { background: var(--ink); color: #0d1820; border-color
 #start h1 { margin: 0; font-size: 30px; line-height: 1.2; font-weight: 800; }
 #start p { margin: 4px 0 16px; color: #cbdbe2; }
 #start .primary { font-size: 18px; min-height: 52px; padding: 8px 40px; }
+#start #goRange { font-size: 16px; min-height: 52px; padding: 8px 22px; margin-left: 8px; }
 #crash { top: 32%; }
 #crash h2 { margin: 0 0 4px; font-size: 28px; }
 #crash p { margin: 0 0 18px; color: var(--dim); }
@@ -259,6 +260,7 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
   <p id="about"></p>
   <p id="leg" hidden></p>
   <button id="go" type="button" class="primary">開始飛行</button>
+  <button id="goRange" type="button" hidden>靶機射擊</button>
 </section>
 
 <section id="crash" class="glass" hidden>
@@ -313,12 +315,14 @@ npm start</pre><p>再用電腦開啟 <code>http://localhost:8080</code>。</p></
   <div id="rudder" data-t="yaw" role="slider" aria-label="方向舵"><span>左舵</span><span>右舵</span><i></i></div>
   <div id="touchHold">
     <button type="button" data-t="brake"><span>輪煞</span><b></b></button>
+    <button type="button" data-act="missile" data-t="missile" hidden>發射<b></b></button>
+    <button type="button" data-act="missileShort" data-t="missileShort" hidden>發射<b></b></button>
     <button type="button" data-act="airbrake" data-t="airbrake">減速板<b></b></button>
   </div>
   <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
   <div id="touchNav"><button type="button" data-act="autopilot" data-t="autopilot" aria-label="自動駕駛">自駕</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
   <div id="touchActs">
-    <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button>
+    <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button><button type="button" data-act="nextTarget" data-t="nextTarget" hidden>目標<b></b></button><button type="button" data-act="range" data-t="range" hidden>靶機<b></b></button>
     <button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button><button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="camera">視角<b>切換</b></button>
   </div>
 </div>

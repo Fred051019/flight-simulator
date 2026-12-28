@@ -4,6 +4,8 @@
  */
 import { groundAlert } from '../audio/alerts.js';
 import { AIM, GLIDE } from '../world/NavigationSystem.js';
+import { DRONES, GUN } from '../gameplay/TargetRange.js';
+import { SITES } from '../gameplay/BombRun.js';
 
 const KT = 1.94384, FT = 3.28084, RAD = Math.PI / 180;
 const INK = '#d9f7e6', DIM = 'rgba(217,247,230,.62)', WARN = '#ff5a48', CAUTION = '#ffc94d', BLUE = '#7cc7ff', ROUTE = '#ff7df2';
@@ -62,6 +64,7 @@ export class CockpitHUD {
     const low = view.touch && view.mode === 'cockpit' ? h - 132 * k : 0, side = !view.touch ? 26 : view.mode === 'cockpit' ? 186 : 104, below = view.touch ? 78 : top + 40 * k;
     if (view.challenge) this.challenge(t, view, side, low || below, k);
     if (view.cargo?.active && !t.onGround) this.cargo(t, view, side, low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
+    if (view.range?.armed && (view.range.state !== 'idle' || view.range.recent > 0) && !(t.onGround && view.range.state === 'idle')) this.range(view, side + (view.touch && !low ? 38 : 0), low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
     this.warnings(t, view, w / 2, Math.max(h * 0.24, top + 122 * k), k);
     c.shadowBlur = 0;
   }
@@ -130,6 +133,71 @@ export class CockpitHUD {
     this.plate(x - 12, y - 24 * k, 262 * k, h);
     y -= 24 * k; for (const [s, size, color, weight] of rows) { y += (size + 8) * k; this.text(s, x, y, size * k, color, 'left', weight ?? 500); }
     if (z) this.marker(camera, z.east - origin.x, z.ground, -z.north - origin.z, { k, color: g?.ready ? '#7dffb0' : '#ff9a5c', radius: 80, name: '空投區 ' });
+  }
+
+  /** 靶機射擊：成績與彈藥面板、靶機標記、準星與預瞄圈；平時用過武器或開著彈艙時只顯示彈藥與準星 */
+  range({ range: r, camera, origin, bestRange, keys, touch }, x, y, k) {
+    const c = this.c, done = r.state === 'finished', rows = [], bomb = r.bombing;
+    if (done) {
+      rows.push([r.reason === 'crash' ? '墜毀，本局結束' : '時間到', 15, '#7dffb0', 600], [`${r.score.toLocaleString('en')} 分`, 30, INK, 700], [`${bomb ? `命中 ${r.kills} 個靶　投彈` : `擊落 ${r.kills} 架　機砲`}命中率 ${Math.round(r.accuracy * 100)}%`, 14, INK]);
+      rows.push([!bestRange ? '第一次紀錄' : r.score > bestRange ? `新紀錄！先前 ${bestRange.toLocaleString('en')} 分` : `最佳 ${bestRange.toLocaleString('en')} 分`, 13, DIM], [keys.again, 13, DIM]);
+    } else {
+      const t = bomb ? bomb.target : r.target, lock = r.lock >= 1, W = r.weapons;
+      if (r.active) rows.push([`${bomb ? '對地轟炸' : '靶機射擊'}　${clock(r.time)}`, 15, r.time <= 10 ? WARN : DIM, 600], [`${r.score.toLocaleString('en')} 分`, 30, INK, 700], [`${bomb ? '命中' : '擊落'} ${r.kills}${r.combo > 1 ? `　連擊 ×${r.combo}` : ''}`, 14, r.combo > 1 ? '#ffb066' : INK, 600]);
+      else rows.push(['武器', 15, DIM, 600]);
+      if (!bomb) rows.push([r.reloading ? `機砲　裝填中 ${r.reloading.toFixed(1)} 秒` : `機砲　${r.rounds}`, 14, r.reloading ? CAUTION : r.rounds < GUN.rounds * 0.2 ? CAUTION : INK]);
+      for (const m of W.kinds) { const n = W.count(m); rows.push([`${W.name(m)}　${'●'.repeat(n)}${'○'.repeat(W.max(m) - n)}`, 14, !n ? CAUTION : r.locks[m] >= 1 ? WARN : INK]); }
+      if (W.hasBay) rows.push([`彈艙　${W.openness > 0.96 ? '開啟' : W.openness < 0.01 ? '關閉' : '作動中'}`, 14, W.openness > 0.01 ? '#7dffb0' : INK]);
+      if (t && bomb) rows.push([`${SITES[t.kind].name}　${SITES[t.kind].points} 分`, 14, lock ? WARN : INK, 600]);
+      else if (t) rows.push([`${DRONES[t.kind].name}　${lock ? '已鎖定' : r.lock > 0 ? '鎖定中' : '未鎖定'}`, 14, lock ? WARN : INK, 600]);
+    }
+    let h = 12 * k; for (const q of rows) h += (q[1] + 8) * k;
+    this.plate(x - 12, y - 24 * k, 232 * k, h);
+    y -= 24 * k; for (const [s, size, color, weight] of rows) { y += (size + 8) * k; this.text(s, x, y, size * k, color, 'left', weight ?? 500); }
+    if (done) return;
+    if (bomb) { this.bombsight(r, camera, origin, k, touch); return; }
+    for (const d of r.drones) {
+      const on = d === r.target;
+      this.marker(camera, d.x - origin.x, d.y, d.z - origin.z, { k, color: on ? (r.lock >= 1 ? WARN : '#7dffb0') : 'rgba(255,176,102,.8)', radius: 7, visible: (dist, behind) => on || !behind });
+    }
+    // 準星在機首前方 1,200 m；預瞄圈為砲彈與靶機相遇的位置
+    const n = r.nose, p = r.pos, aim = this.project(camera, p.x + n.x * 1200 - origin.x, p.y + n.y * 1200, p.z + n.z * 1200 - origin.z), lead = r.lead && this.project(camera, r.lead.x - origin.x, r.lead.y, r.lead.z - origin.z);
+    c.save(); c.lineWidth = 2;
+    if (aim) { c.strokeStyle = '#7dffb0'; c.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(aim.x + a * 6, aim.y + b * 6); c.lineTo(aim.x + a * 17, aim.y + b * 17); } c.stroke(); c.fillStyle = '#7dffb0'; c.fillRect(aim.x - 1, aim.y - 1, 2, 2); }
+    if (lead) { const near = aim && Math.hypot(lead.x - aim.x, lead.y - aim.y) < 26; c.strokeStyle = near ? WARN : '#ffb066'; c.beginPath(); c.arc(lead.x, lead.y, 13, 0, 7); c.stroke(); if (near) this.text('開火', lead.x, lead.y - 22 * k, 13 * k, WARN, 'center', 700); }
+    c.restore();
+  }
+
+  /** 投彈瞄準：畫面上標出預測落點與地面靶；下方的俯視圖以落點為中心、航向朝上，把靶移到中央就投彈 */
+  bombsight(r, camera, origin, k, touch) {
+    const { c, w, h } = this, b = r.bombing, p = b.impact, a = b.aim, G = '#7dffb0', cue = r.locks.bomb >= 1;
+    for (const s of b.sites) if (!s.hit && !s.passed) { const on = s === b.target; this.marker(camera, s.x - origin.x, s.y, s.z - origin.z, { k, color: on ? (cue ? WARN : G) : 'rgba(255,176,102,.8)', radius: s.radius, visible: (d, behind) => on || !behind }); }
+    if (!p || r.grounded) return;
+    const q = this.project(camera, p.x - origin.x, p.y, p.z - origin.z);
+    c.save(); c.lineWidth = 2; c.strokeStyle = cue ? WARN : G;
+    if (q) { c.beginPath(); c.arc(q.x, q.y, 11, 0, 7); c.moveTo(q.x - 19, q.y); c.lineTo(q.x - 6, q.y); c.moveTo(q.x + 6, q.y); c.lineTo(q.x + 19, q.y); c.moveTo(q.x, q.y - 19); c.lineTo(q.x, q.y - 6); c.moveTo(q.x, q.y + 6); c.lineTo(q.x, q.y + 19); c.stroke(); }
+    c.restore();
+    if (!r.active) return;
+    const R = (touch ? 66 : 78) * k, X = touch ? w / 2 : w / 2 + 178 * k, Y = h - R - (touch ? 26 : 34) * k, far = a ? Math.hypot(a.ahead, a.side) : 9e9, span = far > 1500 ? 3000 : far > 500 ? 1500 : 500, m = R / span;
+    c.save(); c.shadowBlur = 0; c.fillStyle = 'rgba(6,16,20,.6)'; c.beginPath(); c.arc(X, Y, R, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = cue ? WARN : 'rgba(125,255,176,.55)'; c.stroke(); c.clip();
+    c.strokeStyle = 'rgba(125,255,176,.25)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X, Y - R); c.lineTo(X, Y + R); c.moveTo(X - R, Y); c.lineTo(X + R, Y); c.stroke();
+    if (r.vel) for (const s of b.sites) {
+      if (s.hit || s.passed) continue;
+      const o = b.offset(s, r.vel), on = s === b.target; c.strokeStyle = c.fillStyle = on ? (cue ? WARN : '#ffb066') : 'rgba(255,176,102,.5)'; c.lineWidth = on ? 2 : 1;
+      c.beginPath(); c.arc(X + o.side * m, Y - o.ahead * m, Math.max(3.5, s.radius * m), 0, 7); c.stroke(); c.beginPath(); c.arc(X + o.side * m, Y - o.ahead * m, 2, 0, 7); c.fill();
+    }
+    c.strokeStyle = cue ? WARN : G; c.lineWidth = 2; c.beginPath(); c.arc(X, Y, 6, 0, 7); c.stroke(); c.restore();
+    if (!a) return;
+    const side = Math.abs(a.side) < b.target.radius * 0.5 ? '方向對準' : `靶在${a.side > 0 ? '右' : '左'} ${Math.abs(a.side) >= 1000 ? `${(Math.abs(a.side) / 1000).toFixed(1)} km` : `${Math.round(Math.abs(a.side) / 10) * 10} m`}`;
+    this.text(cue ? '投彈！' : a.eta > 0 ? `${a.eta.toFixed(a.eta < 10 ? 1 : 0)} 秒後投彈` : '已通過', X, Y - R - 8 * k, 15 * k, cue ? WARN : a.eta < 5 ? '#ffb066' : INK, 'center', 700);
+    this.text(side, X, Y + R + 18 * k, 13 * k, side === '方向對準' ? G : INK, 'center', 600);
+  }
+
+  /** 場景座標（已減浮動原點）→ 畫面位置；在鏡頭後方時為 null */
+  project(camera, X, Y, Z) {
+    const m = camera.matrixWorldInverse.elements, e = camera.projectionMatrix.elements, vz = m[2] * X + m[6] * Y + m[10] * Z + m[14];
+    if (vz > -1) return null;
+    return { x: this.w / 2 + ((m[0] * X + m[4] * Y + m[8] * Z + m[12]) * e[0]) / -vz * this.w / 2, y: this.h / 2 - ((m[1] * X + m[5] * Y + m[9] * Z + m[13]) * e[5]) / -vz * this.h / 2 };
   }
 
   /** 平滑後的速度變化率（m/s²） */

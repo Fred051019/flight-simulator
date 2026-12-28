@@ -12,6 +12,7 @@ import { PhoneLink } from '../src/input/PhoneLink.js';
 import { PhoneFeed } from '../src/input/phoneTelemetry.js';
 import { TiltStick, attitude, resolveAngle, upVector } from '../src/mobile/tilt.js';
 import { encodeQR } from '../src/ui/qrcode.js';
+import { TargetRange } from '../src/gameplay/TargetRange.js';
 import { AIRCRAFT_CONFIGS } from '../src/config/AircraftConfigs.js';
 import { FlightPhysicsEngine } from '../src/physics/FlightPhysicsEngine.js';
 
@@ -82,6 +83,18 @@ test('貨艙門開關與空投按鈕；棧板離艙時送出一次震動事件�
   assert.equal(out.filter((m) => m.t === 'v' && m.k === 'drop').length, 1);
   const t = out.findLast((m) => m.t === 't'); assert.equal(t.has.cargo, true); assert.equal(t.ramp, 1); assert.equal(t.load, 20); assert.ok(t.door > 0.1);
   const f = new PhoneFeed().update(1 / 60, { state: 'flying', sim: make('f-16c') })[0]; assert.equal(f.has.cargo, false); assert.equal('load' in f, false);
+});
+
+test('武器鍵：動作、機砲按住與斷線放開；只有武裝機型帶武器資料，戰機彈艙沿用艙門欄位', () => {
+  const { l, run } = linked();
+  for (const id of ['missile', 'missileShort', 'nextTarget', 'range']) l.accept({ t: 'a', id });
+  assert.deepEqual(l.takeQueue().map((q) => q.action), ['missile', 'missileShort', 'nextTarget', 'range']);
+  l.feed = { t: 'c', pitch: 0, roll: 0, yaw: 0, gun: true }; run(0.1); assert.equal(l.gun, true); l.feed = null; run(0.7); assert.equal(l.gun, false);
+  const feed = (id, set) => { const cfg = AIRCRAFT_CONFIGS[id], sim = new FlightPhysicsEngine(cfg).reset({ altitude: 3000, speed: 230 }), range = new TargetRange(); sim.update(1 / 60); range.setAircraft(cfg); set?.(range, sim); return new PhoneFeed().update(1 / 60, { state: 'flying', sim, range })[0]; };
+  const t = feed('f-22', (r, sim) => { for (let i = 0; i < 60; i++) r.update(1 / 60, sim, { bay: true }); r.launch('srm'); });
+  assert.equal(t.has.weapons && t.has.bay, true); assert.equal(t.door, 1); assert.equal(t.wpn.kinds.length, 2); assert.equal(t.wpn.kinds[1].n, t.wpn.kinds[1].max - 1); assert.equal(t.wpn.on, false);
+  assert.equal(feed('f-16c').has.bay, false); const b2 = feed('b-2').wpn; assert.equal(b2.mode, 'ground'); assert.deepEqual(b2.kinds.map((q) => q.k), ['bomb']); assert.equal(t.wpn.mode, 'air');
+  const civil = feed('c-17'); assert.equal(civil.has.weapons, false); assert.equal('wpn' in civil, false); assert.equal(civil.has.cargo, true);
 });
 
 test('回傳資料 10 Hz；音障、失速、觸地與墜毀各送一次事件', () => {

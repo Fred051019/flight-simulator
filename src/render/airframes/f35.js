@@ -77,5 +77,9 @@ export function buildF35(config) {
       braces: [{ to: [1.4, -0.4, 1.0], at: 0.42 }],
       bays: [{ dir: 'y', u: [1.14, 2.16], z: [-0.8, 1.4], d: [-1.15, 0.05], roof: 0.05, vee: 0.2, doors: [{ k: [0, 0.4], hinge: 'lo', open: 1.4 }, { k: [0.4, 1], hinge: 'hi', open: 1.5 }] }] },
   });
+  // 武器艙：機腹左右各一（移植自 Vector Dominion）
+  b.bays([
+    { name: 'MAIN', dir: 'y', both: true, u: [0.28, 1.12], z: [-3.35, 0.68], d: [-1.3, -0.48], roof: -0.48, vee: 0.14, doors: [{ k: [0, 0.42], hinge: 'lo', open: 1.65 }, { k: [0.42, 1], hinge: 'hi', open: 1.65 }] },
+  ]);
   return b.finish();
 }

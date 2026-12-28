@@ -417,7 +417,7 @@ export class Builder {
   /** 起落架、輪艙與艙門；規格見 gear.js，須在其他外皮都建好之後呼叫 */
   gear(spec) { this.rig.gear = buildGear(this, spec); }
 
-  /** 機腹艙門（空艙）；規格與輪艙相同，由 telemetry.ramp 驅動，須在外皮建好之後呼叫 */
+  /** 機腹艙門與武器艙；規格與輪艙相同，由 telemetry.ramp 或 WeaponSystem 驅動，須在外皮建好之後呼叫 */
   bays(specs, bayColor) { this.rig.bays = buildBays(this, specs, bayColor); }
 
   /** 運輸機的貨艙、跳板與艙門；規格見 cargoBay.js，須在外皮建好之後呼叫 */

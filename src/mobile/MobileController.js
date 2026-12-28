@@ -1,5 +1,5 @@
 /**
- * MobileController.js — 手機操控頁：體感／觸控搖桿、油門推桿、方向舵、開關、儀表與震動
+ * MobileController.js — 手機操控頁：體感／觸控搖桿、油門推桿、方向舵、開關、武器、儀表與震動
  *
  * 操作面板一律以橫向繪製。手機開啟「直向鎖定」時，改由網頁自己旋轉 90°，
  * 因此 iPhone 不解除鎖定也能橫握；觸控座標與陀螺儀角度都換算到面板方向後才使用。
@@ -18,7 +18,7 @@ const canVibrate = typeof navigator.vibrate === 'function';
 const app = {
   mode: store.get('mode', 'tilt'), invert: store.get('invert', '0') === '1',
   tilt: new TiltStick(store.get('level', 'mid')), sensor: 0,
-  pad: { pitch: 0, roll: 0 }, yaw: 0, brake: false,
+  pad: { pitch: 0, roll: 0 }, yaw: 0, brake: false, gun: false,
   lever: 0, leverHeld: false, leverMoved: false, leverAt: -1e9, wantAB: false,
   t: null, running: false, pin: '', deckAngle: 90, sentAt: 0, rtt: null, guard: 0,
 };
@@ -113,7 +113,7 @@ function send(force = false) {
   const now = performance.now();
   if (!app.running || (!force && now - app.sentAt < SEND_GAP)) return;
   app.sentAt = now;
-  const s = app.mode === 'tilt' ? app.tilt : app.pad, m = { t: 'c', pitch: round(clamp(s.pitch, -1, 1) * (app.invert ? -1 : 1)), roll: round(clamp(s.roll, -1, 1)), yaw: round(app.yaw), brake: app.brake };
+  const s = app.mode === 'tilt' ? app.tilt : app.pad, m = { t: 'c', pitch: round(clamp(s.pitch, -1, 1) * (app.invert ? -1 : 1)), roll: round(clamp(s.roll, -1, 1)), yaw: round(app.yaw), brake: app.brake, gun: app.gun };
   if (app.leverMoved) { m.throttle = app.lever; app.leverMoved = false; }   // 只在手指推動後才送，連線時不會改變電腦的油門
   link.send(m, !('throttle' in m) || app.leverHeld);
 }
@@ -140,7 +140,8 @@ function setMode(mode, remember = true) {
   app.mode = mode; if (remember) store.set('mode', mode);
   app.pad.pitch = app.pad.roll = 0;
   for (const b of $('mode').children) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
-  $('stick').dataset.mode = mode;
+  $('stick').dataset.mode = $('deck').dataset.mode = mode;
+  if (mode === 'tilt') $('stick').after($('weapons')); else $('lamps').after($('weapons'));      // 觸控搖桿要用整個右側，武器鍵移到中央
   $('calibrate').disabled = mode !== 'tilt';
   drawStick(mode === 'tilt' ? app.tilt : app.pad); send(true);
 }
@@ -220,6 +221,12 @@ press($('scramjet'), () => {
 });
 drag($('brake'), { start() { app.brake = true; buzz(12); }, move() {}, end() { app.brake = false; } });
 
+drag($('gun'), { start() { app.gun = true; buzz(12); }, move() {}, end() { app.gun = false; } });
+press($('fireLong'), () => action('missile'));
+press($('fireShort'), () => action('missileShort'));
+press($('target'), () => action('nextTarget'));
+press($('range'), () => action('range'));
+
 press($('calibrate'), () => { if (app.tilt.calibrate()) { drawStick(app.tilt); tip('已將目前角度設為中立'); send(true); } });
 for (const b of $('mode').children) press(b, () => {
   setMode(b.dataset.mode);
@@ -237,7 +244,7 @@ function drawOptions() {
 /* ───────── 電腦傳回的資料 ───────── */
 
 const TITLES = { ready: '開始飛行', crashed: '重新開始', paused: '繼續飛行', menu: '繼續飛行' };
-const VIEWS = { chase: '追尾', cockpit: '座艙', orbit: '環繞' };
+const VIEWS = { chase: '追尾', cockpit: '座艙', orbit: '環繞', sight: '投彈瞄準' };
 const lamp = (id, on) => { const e = $(id); if (e.classList.contains('on') !== !!on) { e.classList.toggle('on', !!on); e.setAttribute('aria-pressed', String(!!on)); } };
 const put = (id, v) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
 
@@ -250,8 +257,9 @@ function telemetry(t) {
   lamp('flaps', t.flaps > 0); put('flapsText', ['收起', '1 段', '全放'][Math.round(t.flaps * 2)] ?? ''); $('flaps').dataset.step = Math.round(t.flaps * 2);
   lamp('airbrake', t.airbrake > 0); put('airbrakeText', t.airbrake > 0 ? '張開' : '收起');
   lamp('scramjet', t.scramjet); $('scramjet').disabled = !t.has.scramjet; put('scramjetText', !t.has.scramjet ? '此機型沒有' : t.scramjet ? '點火' : $('scramjet').classList.contains('open') ? '再按點火' : '掀開護蓋');
-  $('switches').classList.toggle('cargo', !!t.has.cargo); $('switches').classList.toggle('bay', !!t.has.bay);
-  if (t.has.cargo || t.has.bay) { $('door').children[0].textContent = t.has.bay ? 'BAY DOOR' : 'CARGO DOOR'; $('door').children[1].textContent = t.has.bay ? '機腹艙門' : '貨艙門'; lamp('door', t.ramp); $('door').classList.toggle('moving', t.door > 0.02 && t.door < 0.98); put('doorText', t.door >= 0.98 ? '開啟' : t.door <= 0.02 ? '關閉' : '移動中'); $('drop').disabled = !t.load; put('dropText', t.load ? `${t.load} 噸` : '空艙'); }
+  $('switches').classList.toggle('cargo', !!t.has.cargo); $('switches').classList.toggle('bay', !!t.has.bay); $('switches').classList.toggle('scram', !!t.has.scramjet);
+  if (t.has.cargo || t.has.bay) { $('door').children[0].textContent = t.has.bay ? 'BAY DOOR' : 'CARGO DOOR'; $('door').children[1].textContent = t.has.bay ? '彈艙門' : '貨艙門'; lamp('door', t.ramp); $('door').classList.toggle('moving', t.door > 0.02 && t.door < 0.98); put('doorText', t.door >= 0.98 ? '開啟' : t.door <= 0.02 ? '關閉' : '移動中'); $('drop').disabled = !t.load; put('dropText', t.load ? `${t.load} 噸` : '空艙'); }
+  weapons(t);
   put('camText', VIEWS[t.view] ?? ''); put('timeText', `${t.warp}x`); lamp('time', t.warp > 1); lamp('ap', t.ap); put('apText', t.ap ? '開' : '關');
   const title = TITLES[t.state]; $('primary').hidden = !title; if (title) put('primary', title);
   if (!app.leverHeld && performance.now() - app.leverAt > 350) app.lever = t.thr;
@@ -259,10 +267,33 @@ function telemetry(t) {
   if (t.stall && t.state === 'flying') { if (performance.now() - (app.buffet ?? 0) > 420) { app.buffet = performance.now(); buzz([55, 45, 55, 45, 55]); } }
 }
 
+/** 武器鍵：只在有武裝的飛機出現；飛彈離機、鎖定與機砲連射各有不同的震動 */
+function weapons(t) {
+  const w = t.wpn, was = app.wpn; app.wpn = w ? { ...w, plane: t.name } : null;
+  $('weapons').hidden = $('lock').hidden = !w; $('deck').classList.toggle('armed', !!w);
+  if (!w) { app.gun = false; return; }
+  const same = was?.plane === t.name && was.on === w.on;
+  const ground = w.mode === 'ground';                                     // 轟炸機：一個投彈鍵，沒有機砲
+  $('weapons').classList.toggle('single', w.kinds.length < 2); $('weapons').classList.toggle('ground', ground); $('gun').hidden = ground; if (ground) app.gun = false;
+  $('range').children[0].textContent = ground ? '靶場' : '靶機'; $('range').children[1].textContent = ground ? '對地轟炸' : '射擊模式'; put('lock', ground ? 'DROP' : 'LOCK');
+  for (const [id, k] of [['fireLong', 'lrm'], ['fireShort', 'srm']]) {
+    const e = $(id), is = (x) => x.k === k || (id === 'fireLong' && x.k === 'bomb'), m = w.kinds.find(is), p = same ? was.kinds.find(is) : null; e.hidden = !m;
+    if (!m) continue;
+    const [name, sub, count] = e.children, text = m.lock >= 1 ? `${ground ? '投彈' : '鎖定'} ${m.n}` : `${m.n}/${m.max}`;
+    if (name.textContent !== m.name) { name.textContent = m.name; if (id === 'fireLong') sub.textContent = ground ? '按一下投一枚' : '中程飛彈'; }
+    if (count.textContent !== text) count.textContent = text;
+    e.classList.toggle('lock', m.lock >= 1); e.classList.toggle('empty', !m.n);
+    if (p && m.n < p.n) feedback({ k: 'launch' }); else if (p && p.lock < 1 && m.lock >= 1) buzz(35);
+  }
+  put('gunText', w.reload ? `裝填 ${Math.ceil(w.reload)}` : String(w.gun)); if (same && w.gun < was.gun) buzz(25);
+  $('target').disabled = !w.on; put('targetText', w.on ? '下一個' : '無'); lamp('range', w.on); put('rangeText', w.on ? '結束' : '開始');
+  lamp('lock', w.kinds.some((m) => m.lock >= 1));
+}
+
 function buzz(pattern) { if (canVibrate) navigator.vibrate(pattern); }
-/** 觸地、突破音障、失速、過載、棧板離艙、墜毀：長短不同的震動；不能震動的手機改以螢幕邊緣閃光表示 */
+/** 觸地、突破音障、失速、過載、棧板離艙、飛彈離機、墜毀：長短不同的震動；不能震動的手機改以螢幕邊緣閃光表示 */
 function feedback({ k, p }) {
-  const pattern = { touchdown: [Math.round(60 + 160 * p), 50, 40], sonic: [220, 70, 110], stall: [55, 45, 55, 45, 55], overg: [90, 50, 90], crash: [500, 90, 260], drop: [320, 60, 200] }[k];
+  const pattern = { touchdown: [Math.round(60 + 160 * p), 50, 40], sonic: [220, 70, 110], stall: [55, 45, 55, 45, 55], overg: [90, 50, 90], crash: [500, 90, 260], drop: [320, 60, 200], launch: [70, 30, 40] }[k];
   if (!pattern) return;
   buzz(pattern); app.lastEvent = k;
   const f = $('flash'); f.dataset.k = k; f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');

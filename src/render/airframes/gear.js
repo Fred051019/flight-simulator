@@ -347,13 +347,13 @@ export function buildGear(b, spec) {
   return gear;
 }
 
-/** 機腹艙門：specs 為 [{ …與輪艙相同的開口, both: 左右各一 }]，用掉後兩組開口 uniform */
+/** 機腹艙門與武器艙：specs 為 [{ …與輪艙相同的開口, both: 左右各一, name: 武器艙名稱 }]，用掉後兩組開口 uniform */
 export function buildBays(b, specs, color = 0xb9beb8) {
   const tris = skinTriangles(b), doors = [], bays = [];
   const mat = { steel: new THREE.MeshStandardMaterial({ color: 0x777d82, roughness: 0.45, metalness: 0.7 }), bay: new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide }), skin: baySkin(b) };
   specs.forEach((bay, i) => {
     const x = { bay, liners: [] };
-    for (const side of bay.both ? [1, -1] : [1]) addBay({ b, tris, mat, doors }, bay, side, [0, 1], x);
+    for (const side of bay.both ? [1, -1] : [1]) { const n = doors.length; addBay({ b, tris, mat, doors }, bay, side, [0, 1], x); if (bay.name) for (const d of doors.slice(n)) d.key = bay.name + (side > 0 ? 'R' : 'L'); }
     cutSkin(b, x, 4 + i); bays.push(x);
   });
   const set = { doors, bays };
@@ -361,11 +361,15 @@ export function buildBays(b, specs, color = 0xb9beb8) {
   return set;
 }
 
-export function animateBays(set, t, hidden = false) {
+/** 沒有名稱的艙門跟著 t.ramp；武器艙依 weaponBays 的 { 艙名R、艙名L: 0~1 } 各自開關 */
+export function animateBays(set, t, hidden = false, weaponBays = null) {
   if (!set) return;
-  const p = t.ramp ?? 0, open = p > 0.002, k = smooth(0, 1, p);
-  for (const d of set.doors) { d.node.visible = open; d.node.quaternion.setFromAxisAngle(d.axis, d.angle * k); }
-  for (const x of set.bays) { x.hi.w = x.flag + (open ? 1 : 0); for (const l of x.liners) l.visible = open && !hidden; }
+  const at = (key) => (key ? weaponBays?.[key] ?? 0 : t.ramp ?? 0);
+  for (const x of set.bays) {
+    const n = x.bay.name, open = (n ? Math.max(at(`${n}R`), at(`${n}L`)) : at()) > 0.002;          // 左右共用一組開口：另一側的門留在關閉位置，補滿外皮
+    x.hi.w = x.flag + (open ? 1 : 0); for (const l of x.liners) l.visible = open && !hidden;
+    for (const d of set.doors) if (d.box === x) { d.node.visible = open; d.node.quaternion.setFromAxisAngle(d.axis, d.angle * smooth(0, 1, at(d.key))); }
+  }
 }
 
 /** 艙門：外皮、內襯與邊緣 */

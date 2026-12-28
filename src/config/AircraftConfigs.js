@@ -8,6 +8,8 @@
  *   [公開] 公開規格      [估] 依外形與同級機推估的工程值      [虛構] 電影機型，無官方數據
  * 氣動導數（cl*, cm*, cn* ...）原廠都不公開，全部屬於 [估]。
  *
+ * armed：可使用靶機射擊模式的簡化武器（見 gameplay/TargetRange.js）；民航機與運輸機不設定。
+ *
  * 控制面慣例：正值 = 機首上仰 / 右滾 / 機首右偏，對應的 cm/cl/cn 效益係數皆為正。
  */
 
@@ -89,6 +91,7 @@ export const F22_RAPTOR = {
   id: 'f-22',
   name: 'F-22 Raptor',
   category: 'fighter',
+  armed: true,
   dataSource: '重量、尺寸、推力、+9/-3G 為公開規格；向量噴嘴 ±20° 為常見引用值；氣動導數為推估',
   model: { path: 'assets/models/f-22.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -155,6 +158,7 @@ export const SR72_DARKSTAR = {
   id: 'darkstar',
   name: 'SR-72 Darkstar',
   category: 'hypersonic',
+  armed: true,
   dataSource: '電影虛構機型，無官方數據；全部依「Mach 10、乘波體、渦輪基組合循環」反推',
   model: { path: 'assets/models/darkstar.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -232,6 +236,7 @@ export const FA37_TALON = {
   id: 'fa-37',
   name: 'F/A-37 Talon',
   category: 'fighter',
+  armed: true,
   dataSource: '電影虛構機型，無官方數據；翼展依三視圖與機長的比例推得，極速依設定約 Mach 3.5',
   model: { path: 'assets/models/fa-37.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -368,6 +373,7 @@ export const F16C_FALCON = {
   id: 'f-16c',
   name: 'F-16C Fighting Falcon',
   category: 'fighter',
+  armed: true,
   dataSource: '尺寸、重量、F110-GE-129 推力與 +9G 為公開規格；迴轉半徑由 NASA TP-1538 的慣性矩換算；其餘氣動導數為推估',
   model: { path: 'assets/models/f-16c.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -430,6 +436,7 @@ export const FA18E_SUPER_HORNET = {
   id: 'fa-18e',
   name: 'F/A-18E Super Hornet',
   category: 'fighter',
+  armed: true,
   dataSource: '尺寸、重量、F414-GE-400 推力與 +7.5G 為公開規格；含中線副油箱的重量與阻力；氣動導數為推估',
   model: { path: 'assets/models/fa-18e.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -493,6 +500,7 @@ export const F15EX_EAGLE = {
   id: 'f-15ex',
   name: 'F-15EX Eagle II',
   category: 'fighter',
+  armed: true,
   dataSource: '尺寸、最大起飛重量、F110-GE-129 推力、Mach 2.5 與 +9G 為公開規格；迴轉半徑由 F-15 公開慣性矩換算；氣動導數為推估',
   model: { path: 'assets/models/f-15ex.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -555,6 +563,7 @@ export const F35A_LIGHTNING = {
   id: 'f-35a',
   name: 'F-35A Lightning II',
   category: 'fighter',
+  armed: true,
   dataSource: '尺寸、翼面積、重量、F135-PW-100 推力、Mach 1.6、+9G 與 50° 攻角為公開規格；氣動導數為推估',
   model: { path: 'assets/models/f-35a.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -620,6 +629,7 @@ export const RAFALE = {
   id: 'rafale',
   name: 'Dassault Rafale C 陣風',
   category: 'fighter',
+  armed: true,
   dataSource: '翼面積、長度、空重、M88 推力與 +9/-3.2G 為公開規格；軸距與輪距未找到公開數字，為推估；氣動導數為推估',
   model: { path: 'assets/models/rafale.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -683,6 +693,7 @@ export const TYPHOON = {
   id: 'typhoon',
   name: 'Eurofighter Typhoon 颱風',
   category: 'fighter',
+  armed: true,
   dataSource: '尺寸、翼面積、重量、EJ200 推力為公開規格；軸距與輪距未找到公開數字，為推估；氣動導數為推估',
   model: { path: 'assets/models/typhoon.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -746,6 +757,7 @@ export const GRIPEN_E = {
   id: 'gripen-e',
   name: 'Saab JAS 39E Gripen 獅鷲',
   category: 'fighter',
+  armed: true,
   dataSource: '長度、翼展、重量、內部燃油與 F414G 推力為公開規格；翼面積、軸距與輪距為推估；氣動導數為推估',
   model: { path: 'assets/models/gripen-e.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -940,11 +952,12 @@ export const C17_GLOBEMASTER = {
   cargo: { maxPayload: 77500, loads: [20000, 60000, 77500], pallets: { 20000: 4, 60000: 6, 77500: 7 }, loadX: 0.6, railFront: 13, sill: -13.6, floor: 2.85, dropSpeed: 74 },
 };
 
-/** B-1B：可變後掠翼（15°～67.5°），四具後燃渦扇；不含任何武器，機腹艙門只有外觀與阻力 */
+/** B-1B：可變後掠翼（15°～67.5°），四具後燃渦扇；機腹艙門只有外觀與阻力 */
 export const B1B_LANCER = {
   id: 'b-1b',
   name: 'Rockwell B-1B Lancer 槍騎兵',
   category: 'airliner',         // 操縱限制、警告與航線規劃沿用大型機的規則
+  armed: true,
   dataSource: '尺寸、翼展、翼面積、重量、F101 推力與極速為公開規格；軸距、輪距由三視圖量得；後掠角排程與氣動導數為推估',
   model: { path: 'assets/models/b-1b.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -1017,6 +1030,7 @@ export const B2_SPIRIT = {
   id: 'b-2',
   name: 'Northrop Grumman B-2 Spirit 幽靈',
   category: 'airliner',
+  armed: true,
   dataSource: '尺寸、重量、燃油量與 F118 推力為公開規格；翼面積與重心位置取自 Virginia Tech 分析；輪距由三視圖量得；氣動導數為推估',
   model: { path: 'assets/models/b-2.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 
@@ -1081,6 +1095,7 @@ export const B52H_STRATOFORTRESS = {
   id: 'b-52h',
   name: 'Boeing B-52H Stratofortress 同溫層堡壘',
   category: 'airliner',
+  armed: true,
   dataSource: '尺寸、翼面積、重量、TF33 推力為公開規格；輪位由三視圖量得；減速傘直徑 44 ft，阻力係數與氣動導數為推估',
   model: { path: 'assets/models/b-52h.glb', scale: 1, rotationY: 0, offset: [0, 0, 0] },
 

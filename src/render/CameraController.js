@@ -1,12 +1,12 @@
 /**
- * CameraController.js — 追尾、座艙、環繞三種視角、速度視野拉伸與鏡頭震動
+ * CameraController.js — 追尾、座艙、環繞與投彈瞄準（只有轟炸機）視角、速度視野拉伸與鏡頭震動
  *
  * 攝影機位置一律由「飛機當下位置 + 偏移」求得，只平滑姿態不平滑位置，極高速時也不會落後或抖動。
  */
 import * as THREE from 'three';
 
 export const CAMERA_MODES = Object.freeze(['chase', 'cockpit', 'orbit']);
-export const CAMERA_NAMES = Object.freeze({ chase: '追尾', cockpit: '駕駛艙', orbit: '環繞' });
+export const CAMERA_NAMES = Object.freeze({ chase: '追尾', cockpit: '駕駛艙', orbit: '環繞', sight: '投彈瞄準' });
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -15,6 +15,8 @@ const PINCH_START = 0.18;                        // 兩指距離變化超過 18%
 export class CameraController {
   constructor(camera, dom) {
     this.camera = camera;
+    this.sight = null;                          // 投彈瞄準視角注視的地面位置（場景座標）{ key, x, y, z }；由 SceneManager 指定
+    this._aim = new THREE.Vector3(); this._shift = new THREE.Vector3(); this._aimKey = null;
     this.mode = 'chase';
     this.frame = new THREE.Quaternion();        // 平滑後的追尾參考姿態
     this.orbit = { yaw: 0.7, pitch: 0.18, zoom: 1.35 };
@@ -44,7 +46,7 @@ export class CameraController {
       if (this.mode === 'cockpit') {
         this.look.yaw = clamp(this.look.yaw + dx, -2.7, 2.7);
         this.look.pitch = clamp(this.look.pitch + dy, -1.25, 1.35);
-      } else {
+      } else if (this.mode !== 'sight') {
         if (this.mode === 'chase') this._leaveChase();
         this.orbit.yaw -= dx;
         this.orbit.pitch = clamp(this.orbit.pitch + dy, -1.45, 1.45);
@@ -110,7 +112,7 @@ export class CameraController {
   /** 座艙內低頭看儀表 / 抬頭 */
   glance() { const up = this.cockpit?.look ?? 0; if (this.mode === 'cockpit') { this.look.yaw = 0; this.look.pitch = this.look.pitch > up - 0.2 ? up - 0.42 : up; } }
 
-  next() { this.setMode(CAMERA_MODES[(CAMERA_MODES.indexOf(this.mode) + 1) % CAMERA_MODES.length]); return this.mode; }
+  next() { const list = this.sight ? [...CAMERA_MODES, 'sight'] : CAMERA_MODES; this.setMode(list[(list.indexOf(this.mode) + 1) % list.length]); return this.mode; }
 
   /** 觸發震動，strength 0~1 */
   shake(strength) { this.trauma = Math.min(1, this.trauma + strength); }
@@ -137,6 +139,7 @@ export class CameraController {
     if (t.afterburner - this.burner > 0.25) { this.shake(0.3); this.burner = t.afterburner; }
     else if (t.afterburner < this.burner) this.burner = t.afterburner;
     let fov = 58;
+    if (this.mode === 'sight' && !this.sight) this.setMode('chase');
 
     if (this.mode === 'cockpit') {
       const [ex, ey, ez] = spec.eye;
@@ -146,6 +149,14 @@ export class CameraController {
       cam.quaternion.copy(aircraft.quaternion).multiply(this._q);
       this.frame.copy(aircraft.quaternion);
       fov = (this.cockpit?.fov ?? 72) + 4 * this.rush + clamp(t.mach * 0.8, 0, 4);
+    } else if (this.mode === 'sight') {
+      const s = this.sight, a = this._aim;                       // 機腹下方看著落點；換注視位置時平順移過去
+      if (s.key !== this._aimKey) { if (this._aimKey !== null) this._shift.copy(a).sub(V.set(s.x, s.y, s.z)); this._aimKey = s.key; }
+      this._shift.multiplyScalar(Math.exp(-dt * 3.5)); a.set(s.x, s.y, s.z).add(this._shift);
+      cam.position.copy(p); cam.position.y -= spec.chase * 0.16;
+      cam.quaternion.setFromRotationMatrix(this._m.lookAt(cam.position, a, this._u.set(0, 0, -1).applyQuaternion(aircraft.quaternion).setY(0.001).normalize()));
+      this.frame.copy(aircraft.quaternion);
+      fov = clamp(2 * Math.atan(430 / Math.max(300, cam.position.distanceTo(a))) * 57.3, 12, 55);
     } else if (this.mode === 'orbit') {
       const { yaw, pitch, zoom } = this.orbit, d = spec.chase * zoom;
       cam.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(p);

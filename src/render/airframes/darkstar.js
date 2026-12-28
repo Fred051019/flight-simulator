@@ -62,5 +62,9 @@ export function buildDarkstar(config) {
       braces: [{ to: [0.9, -0.6, 1.5], at: 0.45 }],
       bays: [{ dir: 'y', u: [0.68, 1.7], z: [-0.75, 1.85], d: [-1.6, -0.7], roof: -0.12, doors: [{ k: [0, 0.5], hinge: 'lo', open: 1.4 }, { k: [0.5, 1], hinge: 'hi', open: 1.4 }] }] },
   });
+  // 武器艙：機腹左右各一
+  b.bays([
+    { name: 'MAIN', dir: 'y', both: true, u: [0.05, 0.98], z: [-8.1, -3.9], d: [-0.95, -0.12], roof: -0.12, vee: 0.14, doors: [{ k: [0, 0.5], hinge: 'lo', open: 1.65 }, { k: [0.5, 1], hinge: 'hi', open: 1.65 }] },
+  ]);
   return b.finish();
 }

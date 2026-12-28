@@ -75,5 +75,10 @@ export function buildF22(config) {
         { dir: 'y', u: [0.95, 1.33], z: [1.15, 1.95], d: [-1.2, -0.75], roof: -0.5, doors: [{ k: [0, 1], hinge: 'lo', open: 1.4 }] },
       ] },
   });
+  // 武器艙：機腹兩個主艙、進氣道外側兩個側艙（移植自 Vector Dominion）
+  b.bays([
+    { name: 'MAIN', dir: 'y', both: true, u: [0.05, 0.98], z: [-3.2, 0.68], d: [-1.2, -0.42], roof: -0.42, vee: 0.14, doors: [{ k: [0, 0.5], hinge: 'lo', open: 1.65 }, { k: [0.5, 1], hinge: 'hi', open: 1.65 }] },
+    { name: 'SIDE', dir: 'x', both: true, u: [-0.76, -0.14], z: [-2.95, 0.4], d: [1.2, 2.1], roof: 1.16, vee: 0.1, doors: [{ k: [0, 0.5], hinge: 'lo', open: 1.65 }, { k: [0.5, 1], hinge: 'hi', open: 1.65 }] },
+  ]);
   return b.finish();
 }

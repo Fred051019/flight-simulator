@@ -4,7 +4,7 @@
  * 每幀（update → render）：
  *   1. 浮動原點：飛機離原點超過 2 km 就把原點搬到飛機附近
  *   2. sim.applyToObject3D(aircraft, origin)：物理姿態 → 場景
- *   3. 攝影機 → 天空/日照/霧 → 地形 LOD → 機場 → 特效 → 棧板與降落傘 → 峽谷光環
+ *   3. 攝影機 → 天空/日照/霧 → 地形 LOD → 機場 → 特效 → 棧板與降落傘 → 靶機與爆炸 → 峽谷光環
  *   4. 繪製：主場景（含深度）→ 體積雲合成 → 特效層 → 光暈 → ACES 色調映射
  */
 import * as THREE from 'three';
@@ -24,6 +24,9 @@ import { AirportTrafficManager } from '../world/AirportTrafficManager.js';
 import { CityScape } from '../world/CityScape.js';
 import { CanyonChallenge } from '../world/CanyonChallenge.js';
 import { CargoRenderer } from '../gameplay/CargoRenderer.js';
+import { RangeRenderer } from '../gameplay/RangeRenderer.js';
+import { StoresRenderer } from '../gameplay/StoresRenderer.js';
+import { WEAPON_LAYOUTS } from '../config/WeaponLayouts.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAA } from './fxaa.js';
 import { LOAD_LEVELS } from './LoadGovernor.js';
@@ -110,6 +113,9 @@ export class SceneManager {
     this.effects = new AeroEffects(this.scene);
     this.cargo = new CargoRenderer(this.scene, getDetailTexture(), getSurfaceHeight);
     this.cargoSystem = null;                       // 由 main.js 指定，見 gameplay/CargoSystem.js
+    this.range = new RangeRenderer(this.scene, getDetailTexture());
+    this.stores = new StoresRenderer();            // 機上的飛彈與掛架
+    this.rangeSystem = null;                       // 由 main.js 指定，見 gameplay/TargetRange.js
     this.loader = new AircraftModelLoader({ baseUrl: options.baseUrl ?? '' });
     this.cameraController = new CameraController(this.camera, r.domElement);
     this.cockpit = new CockpitInterior();
@@ -191,12 +197,13 @@ export class SceneManager {
     this.cameraController.cockpit = this.cockpit.view;
     this.effects.attach(object, spec, config);
     this.cargo.attach(object);
+    this.stores.attach(object, config.armed ? WEAPON_LAYOUTS[config.id] : undefined);
     return source;
   }
 
   _dispose(o) {
     this.effects.cone.removeFromParent();
-    this.cargo.detach();
+    this.cargo.detach(); this.stores.detach();
     this.cockpit.group.removeFromParent();
     this.scene.remove(o);
     o.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); for (const x of [m.material].flat()) x.dispose(); } });
@@ -239,6 +246,7 @@ export class SceneManager {
     this.aircraft.updateMatrixWorld(true);
     this.effects.reset();
     this.challenge.reset();
+    this.range.reset();
     this.cameraController.snap(this.aircraft);
     this.cameraController.update(0.001, this.aircraft, sim.telemetry, this.spec, this._groundAt);
     this._updateEye();
@@ -272,9 +280,12 @@ export class SceneManager {
     this._rebase(sim);
     sim.applyToObject3D(this.aircraft, this.origin);
     t.steer = sim.input.yaw;
-    animateAircraft(this.aircraft, t, this.config, dt, this.cameraController.mode === 'cockpit');
+    animateAircraft(this.aircraft, t, this.config, dt, this.cameraController.mode === 'cockpit', this.rangeSystem?.weapons.open);
+    if (this.rangeSystem) this.stores.update(this.rangeSystem.weapons, this.cameraController.mode === 'cockpit');
     this.aircraft.updateMatrixWorld(true);
 
+    const f = this.rangeSystem?.bombing?.focus;
+    this.cameraController.sight = f && !t.onGround ? { key: f.key, x: f.x - this.origin.x, y: f.y, z: f.z - this.origin.z } : null;
     this.cameraController.update(cameraDt, this.aircraft, t, this.spec, this._groundAt);
     this._updateEye();
     const inCockpit = this.cameraController.mode === 'cockpit';
@@ -291,6 +302,7 @@ export class SceneManager {
     this.life?.update(sim, dt, this);
     const events = this.effects.update(t, dt, this.time, this.origin, this.camera, this.atmosphere, this.pixelHeight);
     if (this.cargoSystem) this.cargo.update(this.cargoSystem, dt, this.time, this.origin, this.eye, this.effects.trailColor, this.pixelHeight, inCockpit);
+    if (this.rangeSystem) this.range.update(this.rangeSystem, dt, this.origin, this.eye, this.effects.trailColor, this.pixelHeight);
     events.ring = this.challenge.update(sim, dt, this.origin, this.time);
     if (events.sonicBoom) this.cameraController.shake(0.9 * events.sonicBoom);
     return events;

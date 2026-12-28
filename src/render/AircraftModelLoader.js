@@ -174,7 +174,7 @@ export function wingTip(object, spec, side, out) {
 const smoothRpm = (r) => { const x = Math.max(0, Math.min(1, (r - 0.2) / 0.5)); return x * x * (3 - 2 * x); };
 
 /** 每幀依遙測驅動可動部件 */
-export function animateAircraft(object, telemetry, config, dt, inside = false) {
+export function animateAircraft(object, telemetry, config, dt, inside = false, weaponBays = null) {
   const rig = object.userData.rig, t = telemetry;
   for (const s of rig.surfaces) {
     const target = Math.max(-1, Math.min(1, s.mix(s.side, t))) * s.max;
@@ -183,7 +183,7 @@ export function animateAircraft(object, telemetry, config, dt, inside = false) {
   }
   animateGear(rig.gear, t, dt, inside);
   animateCargoBay(rig.cargo, t, dt, inside);
-  animateBays(rig.bays, t, inside);
+  animateBays(rig.bays, t, inside, weaponBays);
   animateDragChute(rig.chute, t, dt);
   const v = config.propulsion.vectoring;
   for (const n of rig.nozzles) {
