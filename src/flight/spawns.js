@@ -7,6 +7,7 @@
  */
 import { sampleAtmosphere } from '../physics/FlightPhysicsEngine.js';
 import { tripFuel } from '../world/NavigationSystem.js';
+import { refuelSpeed } from '../config/RefuelConfigs.js';
 import { RUN_IN, RUN_IN_HEIGHT } from '../world/dropZones.js';
 import { CARRIER, CATAPULTS, LAUNCH_Y, RUNWAY } from '../carrier/carrierDeck.js';
 import { canOperate } from '../carrier/CarrierOps.js';
@@ -35,6 +36,7 @@ export const SPAWNS = Object.freeze({
   carrier: { quick: '0', name: '雲脊號起飛', short: '母艦起飛', training: true, ship: true, hint: '推滿油門，按 / 彈射',
     make: (c) => (canOperate(c) ? { north: -(CARRIER.z + CATAPULTS[1].z0), east: CARRIER.x + CATAPULTS[1].x, altitude: CARRIER.altitude + LAUNCH_Y + 2, onGround: true, flaps: 0.5, wind: [-CARRIER.wind, 0, 0] } : flyBy(c)) },
   air: { name: '空中 3,000 m', make: (c) => ({ altitude: 3000, mach: airliner(c) ? 0.5 : 0.7 }) },
+  tanker: { name: '空中加油', hint: '加油機在前上方，慢慢往前靠近', make: (c) => ({ altitude: 25000 * FT, speed: refuelSpeed(c) * Math.sqrt(1.225 / sampleAtmosphere(25000 * FT).density), fuel: c.mass.maxFuel * 0.35 }) },
   alps: { name: '雪山', training: true, make: (c) => ({ north: 12000, east: 15000, altitude: 3600, heading: 90, speed: airliner(c) ? 190 : 230 }) },
   coast: { name: '群島海面', training: true, make: (c) => ({ north: -4000, east: -27000, altitude: 120, heading: 300, speed: airliner(c) ? 130 : 220 }) },
   river: { name: '大河曲流', training: true, make: (c) => ({ north: -15800, east: 6000, altitude: 150, heading: 270, speed: airliner(c) ? 120 : 200 }) },
@@ -79,7 +81,7 @@ export function anchorOf(id, nav) {
   const at = (o, elevation = 0) => ({ x: o.x, z: o.z, heading: Math.atan2(o.sin, o.cos) * 57.29577951, elevation });
   if (id === 'canyon' && nav.region.canyon) return at(nav.region.canyon);
   if (id === 'approach') return at(nav.field, nav.field.elevation);
-  if (id === 'cruise' || id === 'strato') { const f = nav.frame, s = nav.local ? 30000 : Math.min(120e3, nav.region.length * 0.25); return { x: s * f.sb, z: -s * f.cb, heading: f.bearing, elevation: 0 }; }
+  if (id === 'cruise' || id === 'strato' || id === 'tanker') { const f = nav.frame, s = nav.local ? 30000 : Math.min(120e3, nav.region.length * 0.25); return { x: s * f.sb, z: -s * f.cb, heading: f.bearing, elevation: 0 }; }
   return at(nav.fields[0], nav.fields[0].elevation);
 }
 
@@ -95,7 +97,7 @@ export function prepareSpawn(config, id, groundHeight, nav, cargo = 0) {
     init.north = -a.z + n * Math.cos(h) - e * Math.sin(h); init.east = a.x + n * Math.sin(h) + e * Math.cos(h);
     init.heading = (init.heading ?? 0) + a.heading;
     if (init.altitude != null) init.altitude += a.elevation;
-    init.fuel = id === 'approach' ? nav.approachInit(config).fuel : tripFuel(config, nav.total, cargo);
+    init.fuel = id === 'tanker' ? init.fuel : id === 'approach' ? nav.approachInit(config).fuel : tripFuel(config, nav.total, cargo);
   }
   if (agl != null) { // 沿前方 300 m 取最高點，確保起始就有指定的離地高度
     let top = -Infinity; for (let d = 0; d <= 300; d += 50) top = Math.max(top, groundHeight((init.north ?? 0) + d * Math.cos(a.heading / 57.29577951), (init.east ?? 0) + d * Math.sin(a.heading / 57.29577951)));

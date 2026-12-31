@@ -141,13 +141,13 @@ export class TouchControls {
   /** 取走推桿的新位置；沒有推動時為 null */
   takeLever() { if (this.lever === null) return null; const v = { throttle: this.lever, afterburner: this.burn }; this.lever = this.burn = null; return v; }
 
-  /** 依遙測更新按鈕狀態。s: { t, input, config, cargo, paused, autopilot, warp, route, range, carrier }；range 為 TargetRange */
-  show({ t, input, config, cargo, paused, autopilot, warp, route, range = null, carrier }) {
+  /** 依遙測更新按鈕狀態。s: { t, input, config, cargo, paused, autopilot, warp, route, range, refuel, carrier }；range 為 TargetRange */
+  show({ t, input, config, cargo, paused, autopilot, warp, route, range = null, refuel = null, carrier }) {
     this.wet = !!config.propulsion.thrustWet; this.burning = !!input.afterburner;
     if (!this.gripping) this.travel = thrustToLever(input.throttle ?? 0, this.burning, this.wet);
     if (this.mode === 'tilt') this._knob(this.tilt.roll, this.tilt.pitch);
-    const flaps = Math.round((t.flaps ?? 0) * 100), drop = cargo && !t.onGround, weapons = range?.armed ? range.weapons : null, shoot = !!weapons && !t.onGround, hunt = shoot && range.active, swing = !!config.geometry.swing, door = !!(config.cargo || config.devices?.ramp || weapons?.hasBay);
-    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, t.onGround, paused, autopilot, warp, route, carrier, input.ramp, input.wing, input.scramjet, config.id, this.mode, shoot, range?.armed, range?.active, shoot && [weapons.count('lrm'), weapons.count('srm'), range.locks.lrm >= 1, range.locks.srm >= 1, range.locks.bomb >= 1, weapons.count('bomb'), !!range.reloading]].join();
+    const flaps = Math.round((t.flaps ?? 0) * 100), drop = cargo && !t.onGround, weapons = range?.armed ? range.weapons : null, shoot = !!weapons && !t.onGround && !refuel?.active, hunt = shoot && range.active, swing = !!config.geometry.swing, door = !!(config.cargo || config.devices?.ramp || weapons?.hasBay);
+    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, t.onGround, paused, autopilot, warp, route, carrier, input.ramp, input.wing, input.scramjet, config.id, this.mode, shoot, range?.armed, range?.active, refuel?.available, refuel?.phase, shoot && [weapons.count('lrm'), weapons.count('srm'), range.locks.lrm >= 1, range.locks.srm >= 1, range.locks.bomb >= 1, weapons.count('bomb'), !!range.reloading]].join();
     if (key === this.key) return;
     this.key = key;
     this._draw();
@@ -166,6 +166,7 @@ export class TouchControls {
     }
     set('nextTarget', '切換', false, !hunt);
     set('range', range?.active ? '結束' : '開始', range?.active, !range?.armed);
+    set('refuel', refuel?.connected ? '脫離' : refuel?.active ? '取消' : '呼叫', refuel?.active, !refuel?.available || t.onGround);
     set('ramp', input.ramp ? '開啟' : '關閉', input.ramp, !door);
     set('wing', { AUTO: '自動', SPREAD: '展開', STOWED: '收起' }[input.wing] ?? '自動', input.wing !== 'AUTO', !swing);
     set('scramjet', input.scramjet ? '點火' : '關閉', input.scramjet, !config.propulsion.scramjet);

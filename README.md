@@ -19,6 +19,8 @@ Three.js 負責畫面，物理為自寫 6-DOF 剛體引擎（RK4、120 Hz、無�
 | `G`、`F`、`B`、空白鍵 | 起落架、襟翼、減速板（B-52H 落地後放減速傘）、輪煞（客機同時反推） |
 | `O`、空白鍵（空中） | 貨艙門、空投釋放（C-5M、C-17）；F-22、F-35A、F/A-37、暗星、B-1B、B-2、B-52H 為彈艙門 |
 | `C`、`5` / `6` / `7` | 切換視角、直接選駕駛艙 / 追尾 / 環繞 |
+| `-` | 飛行員特寫（戰機）；拖曳環繞、滾輪拉近拉遠 |
+| `'` | 駕駛艙視線跟隨目標（靶機射擊）；自己拖曳轉頭就停止 |
 | `V`、`N` | 飛控模式、主翼（F/A-37、B-1B） |
 | `1`～`4` | 傳送：跑道、30,000 ft 巡航、峽谷入口、80,000 ft 平流層 |
 | `8`；`Enter` 或 `L`、`I`、`;`、`Y` | 靶機射擊開始／結束；機砲（按住，靶機射擊時也可用空白鍵）、中程飛彈、短程飛彈、切換目標（軍用機）；轟炸機的 `8` 為對地轟炸、`I` 為投彈 |
@@ -109,6 +111,7 @@ flight-sim/
 │  ├─ main.js                       主迴圈、狀態、頂部控制列
 │  ├─ config/AircraftConfigs.js     十八個機型的參數、貨艙與選單分組
 │  ├─ flight/spawns.js              出生點與各機型的速度、高度限制
+│  ├─ flight/RefuelPilot.js         空中加油的隊形控制：自動加油與對接輔助
 │  ├─ flight/WaterContact.js        接觸水面：濺水、水阻、迫降或墜海
 │  ├─ flight/Autopilot.js           自動駕駛：航線、下降、ILS、拉平、滾行
 │  ├─ physics/FlightPhysicsEngine.js 6-DOF 物理
@@ -118,6 +121,7 @@ flight-sim/
 │  ├─ carrier/CarrierView.js        首次使用時才建立模型；浮動原點、遠近細節、晝夜
 │  ├─ gameplay/CargoSystem.js       貨運與空投：棧板、降落傘、落點與觸地評分（純邏輯）
 │  ├─ gameplay/CargoRenderer.js     棧板、傘衣、煙霧目標區與營地
+│  ├─ config/CrewConfigs.js         飛行員裝備：頭盔瞄準系統、中隊、頭盔與飛行服（純資料）
 │  ├─ gameplay/TargetRange.js       武器與靶機射擊：靶機、機砲、追蹤飛彈與計分（純邏輯）
 │  ├─ gameplay/BombRun.js           對地轟炸：地面靶、炸彈落下、落點預測與命中判定（純邏輯）
 │  ├─ gameplay/BombTargets.js       地面標靶與落下中的炸彈
@@ -126,6 +130,11 @@ flight-sim/
 │  ├─ gameplay/missileShapes.js     飛彈與掛架外形
 │  ├─ config/WeaponLayouts.js       各機型的掛點、掛架與彈艙
 │  ├─ gameplay/RangeRenderer.js     靶機、曳光彈、煙跡與爆炸
+│  ├─ gameplay/RefuelSystem.js      空中加油：加油機、硬管與軟管的對接判定、輸油
+│  ├─ gameplay/RefuelRenderer.js    加油機、油管、浮錨、導引燈與受油管的畫面
+│  ├─ config/RefuelConfigs.js       各機型的受油方式、位置與油耗；加油機規格
+│  ├─ render/airframes/kc46.js      KC-46A 加油機外形
+│  ├─ gameplay/ImpactEffects.js     火花、碎片與空中衝擊波
 │  ├─ input/bindings.js             動作清單、預設按鍵、玩家自訂按鍵的儲存
 │  ├─ input/gamepad.js              手把與搖桿的死區、曲線、軸向（純函式）
 │  ├─ input/InputManager.js         鍵盤、手把、觸控、手機 → setInput()
@@ -174,7 +183,8 @@ flight-sim/
 │  │  ├─ ProceduralAircraft.js      依機型選擇程序化外觀
 │  │  ├─ airframes/                 各機型外形與放樣工具 kit.js；起落架 gear.js；airliner.js 為客機共用部件；cargoBay.js 為貨艙與機尾；forms.js 為車削機身、擠出機翼與高度場；b1b.js、b2.js、b52.js、dragChute.js 為三款大型軍機與減速傘艙門
 │  │  ├─ CockpitInterior.js         駕駛艙：建立配置、更新顯示器
-│  │  ├─ cockpit/                   駕駛艙配置 layouts.js、modernLayouts.js、euroLayouts.js、transportLayouts.js、heavyLayouts.js，顯示器頁面 instruments.js、modernPages.js、transportPages.js，工具 kit.js
+│  │  ├─ crew/                      飛行員：PilotFigure 身體與手臂、helmets 頭盔、emblems 臂章國旗、shapes 幾何工具
+│  │  ├─ cockpit/                   駕駛艙配置：美製戰機 usFighters.js、歐洲戰機 euroLayouts.js、A350 modernLayouts.js、運輸機 transportLayouts.js、轟炸機 heavyLayouts.js、787 與虛構機型及總表 layouts.js。顯示器頁面：戰機 fighterPages.js，其他 instruments.js、modernPages.js、transportPages.js、heavyPages.js。零件 parts.js（警告燈、握把、油門、後視鏡），工具 kit.js
 │  │  ├─ airframeShader.js          機體材質（面板線、加熱紅光）
 │  │  └─ shaderPatches.js           地球曲率、高度霧（全域）
 │  ├─ ui/HUD.js                     CockpitHUD：速度與高度、抬頭顯示器、F-35 頭盔顯示
@@ -331,15 +341,15 @@ PhoneFeed.update（telemetry）─ws-relay→ 手機儀表 10 Hz、震動事件�
 
 | 機型 | 依據 |
 | --- | --- |
-| F-16C | 公開資料：兩具多功能顯示器、前上方控制面板、右側桿、右下引擎儀表。頁面內容為推估 |
-| F/A-18E | 公開資料與模擬器文件：左右顯示器、觸控前上方面板、下方中央顯示器、引擎燃油顯示器 |
-| F-15EX | 首飛照片與公開報導：大面積顯示器、低輪廓 HUD。採單一大螢幕，實機為每座艙一具 |
-| F-35A | 公開資料：全景觸控顯示器、沒有 HUD，改用頭盔顯示、右側桿左油門 |
+| F-16C | [儀表板說明](https://wiki.hoggitworld.com/view/Instrument_Panel)：HUD 下方為前上方控制面板，左為雷達警告顯示器，右為資料輸入顯示器與備用姿態儀；兩具 4 吋多功能顯示器、中央台圓形儀表、右側直排引擎儀表、右側桿 |
+| F/A-18E | [座艙說明](https://aerofly.com/aircraft-tutorials/f18)與公開資料：左右顯示器、觸控前上方面板、下方中央地圖、左下引擎燃油顯示器、右下備用儀表、捕捉鉤手柄、中央桿 |
+| F-15EX | [首飛照片報導](https://theaviationist.com/2021/02/10/here-are-all-the-details-we-noticed-in-the-photos-of-the-new-f-15ex-during-its-first-flight/)、[HUD 報導](https://www.twz.com/19731/qatars-f-15s-will-feature-new-low-profile-heads-up-display-and-new-cockpit)：10×19 吋觸控大螢幕、25°×20° 低輪廓 HUD、下方引擎燃油與備用顯示器、中央桿。只做前座 |
+| F-35A | [模擬器試飛報導](https://flightglobal.com/flight-test-f-35-simulator-virtual-fighter/75335.article)：20×8 吋全景觸控顯示器、沒有 HUD，改用頭盔顯示、雙膝間備用顯示器、右側桿、長行程直線油門 |
 | A350-1000 | 公開資料：六具相同的大型顯示器、側桿、雙 HUD（選配） |
-| F-22 | 公開資料：六具液晶顯示器、整合控制面板、寬視野 HUD、右側桿左油門。頁面內容為推估 |
-| 陣風 | [公開報導](https://defenceturkey.com/news/the-latest-member-of-the-french-delta-wing-family-dassault-rafale)：中央大顯示器、左右觸控螢幕、廣角 HUD、右側桿左油門 |
-| 颱風 | [公開報導](https://www.aviationtoday.com/2003/06/01/typhoon-europes-finest/)：三具全彩顯示器、廣角 HUD、中央桿 |
-| 獅鷲 E | [原廠新聞稿](https://www.saab.com/newsroom/press-releases/2018/saab-presents-gripen-e-simulator-with-wide-area-display)：19×8 吋單一大螢幕、廣角 HUD。中央桿為推估 |
+| F-22 | [座艙數據](https://www.oocities.org/southbeach/bay/8200/Cockpit.htm)：中央 8 吋、周圍三具 6.25 吋、上方兩具 3×4 吋顯示器夾著整合控制面板、寬視野 HUD、一體式座艙罩、右側桿左油門 |
+| 陣風 | [試飛報導](https://flightglobal.com/flight-test-dassault-rafale-rampant-rafale/90047.article)：平視高度的中央顯示器、左右 5 吋觸控螢幕、廣角 HUD、右側桿、單一油門桿控制兩具引擎、29° 座椅。標示用法文 |
+| 颱風 | [原廠說明](https://eurofighter.com/the-aircraft/features)、[模擬器手冊](https://wiki.flightgear.org/Eurofighter_Typhoon:_Flight_Manual)：三具相同的 6.25 吋顯示器、左遮光罩手動輸入面板、右遮光罩備用儀表、右側專用警告面板、中央桿 |
+| 獅鷲 E | [原廠新聞稿](https://www.saab.com/newsroom/press-releases/2018/saab-presents-gripen-e-simulator-with-wide-area-display)、[座艙介紹](https://defesaaereanaval.com.br/aviacao/gripen-e-conhecendo-o-cockpit-do-caca-mais-avancado-do-brasil)：19×8 吋單一大螢幕、廣角 HUD、下方備用顯示器、單一油門、中央桿 |
 | C-17 | [公開資料](https://www.airforce-technology.com/projects/c-17-globemaster-iii-aircraft-us/)：四具多功能顯示器、雙 HUD、戰機式操縱桿 |
 | C-5M | [公開報導](https://defenseadvancement.com/news/new-multi-function-controls-displays-for-usaf-c-5m-super-galaxy)：六具顯示器。駕駛盤與隨機工程師席的排列為推估 |
 | B-1B | [公開報導](https://theaviationist.com/2014/01/25/b-1-ibs-cockpit)：升級後正副駕駛共四具彩色多功能顯示器。操縱桿、兩組油門的位置為推估 |
@@ -349,11 +359,39 @@ PhoneFeed.update（telemetry）─ws-relay→ 手機儀表 10 Hz、震動事件�
 | 暗星 | 電影設定：無前風擋、以攝影機畫面飛行。其餘面板位置為推估 |
 | F/A-37 | 沒有公開的座艙配置，依劇情設定推估 |
 
-面板比例與按鈕排列為推估，不是原廠圖面。
+主要顯示器的種類、數量、尺寸與位置依上列資料；個別開關的位置、面板比例與顯示器頁面的排版為推估，不是原廠圖面。
+
+戰機的雷達頁顯示靶機，掛載頁顯示剩餘彈藥，地圖顯示航線、機場與加油機。警告燈與起落架燈依飛行狀態點亮。
+
+新增配置時，在 `LAYOUTS` 加入以機型代號為名的函式。`k.frame(位置, 角度, fn)` 內可用面板本身的座標擺放零件；不會動的零件在 `k.finish()` 依材質合併，降低繪製次數。
+
+## 飛行員與頭盔瞄準
+
+八款戰機、暗星與 F/A-37 的駕駛艙裡有飛行員，雙手跟著桿與油門移動；駕駛艙視角低頭看得到自己的身體。在「設定 → 飛行員」選擇中隊，每款機型各自記住。轟炸機、運輸機與客機沒有飛行員模型。
+
+| 機型（座位） | 頭盔與瞄準系統 | 中隊 |
+|---|---|---|
+| F-16C（單座） | HGU-55/P + JHMCS（右眼、20°） | 美國 510 中隊、中華民國 21 作戰隊 |
+| F/A-18E（單座） | HGU-68/P + JHMCS | 美國海軍 VFA-31、VFA-195 |
+| F-15EX（**雙座**） | HGU-55/P + JHMCS II（前後座相同） | 美國 123、85 測評中隊 |
+| F-35A（單座） | Gen III HMDS（沒有 HUD） | 美國 34 中隊、日本 302 飛行隊、澳洲第 3 中隊 |
+| F-22（單座） | HGU-55/P，**沒有頭盔瞄準**：夏威夷國民兵的 Scorpion 仍在整合 | 美國 94、27、199 中隊 |
+| 陣風 C（單座） | LA100 + Scorpion（法國，全彩單眼）或 Targo（印度） | 法國 3/30、印度第 17 中隊 |
+| 颱風（單座型） | Striker（LED 光學追蹤） | 英國第 1 中隊、德國 TLG 71、義大利第 4 聯隊 |
+| 獅鷲 E（單座） | Targo（20° 圓形） | 瑞典 F 7、巴西 1º GDA |
+
+- **單座與雙座：** 只有 F-15EX 是雙座機，有完整的後座艙；「設定 → 飛行員」可選擇後座有人或空著，因為它[能由一名飛行員單獨駕駛](https://www.airandspaceforces.com/weapons/f-15ex/)，[國民兵預期多半單人飛行](https://www.twz.com/sponsored-content/how-50-years-of-eagle-experience-has-shaped-the-advanced-f-15)。後座同樣有 10×19 吋顯示器與 [JHMCS II](https://theaviationist.com/2021/02/10/here-are-all-the-details-we-noticed-in-the-photos-of-the-new-f-15ex-during-its-first-flight/)，其餘後座開關為推估。遊戲沒有收錄 F-16D、F/A-18F、陣風 B 等雙座型；暗星與 F/A-37 也是單座。座位數在 `CrewConfigs.js` 的 `SEATS`。
+- **顯示：** 視線離開抬頭顯示器後才出現速度、高度、航向、G、目標框，以及指向視野外目標的引導線與角度；看抬頭顯示器或低頭時清除。
+- **離軸鎖定：** 靶機射擊時，轉頭看著靶機就能鎖定短程飛彈，離機首最多約 80°；看向另一架會改選它。只在駕駛艙視角有效，中程飛彈不受影響。離軸角與鎖定範圍是遊戲參數（`CrewConfigs.js` 的 `SIGHTING`）。大離軸角發射時飛彈常常來不及轉彎，先把機首轉過去一些再發射。
+- **資料來源：** [F-22 與 Scorpion](https://twz.com/air/f-22-raptor-finally-getting-a-helmet-mounted-display)、[陣風 Scorpion](https://www.navalnews.com/?p=24177)、[颱風頭盔凸點](https://www.slashgear.com/1864669/typhoon-fighter-pilot-helmets-bumps-use-explained)、[Targo](https://elbitsystems.com/sites/default/files/2025-02/targo_2016.pdf)、[台灣 JHMCS](https://www.shephardmedia.com/news/air-warfare/taiwanese-jhmcs-undergoes-operational-trials-on-f-16s/)、[21 作戰隊接收 F-16 Block 70](https://www.cna.com.tw/news/aipl/202612210126.aspx)、[3/30 洛林](https://en.wikipedia.org/wiki/Escadron_de_Chasse_3/30_Lorraine)、[印度第 17 中隊](https://en.wikipedia.org/wiki/No._17_Squadron_IAF)。
+- **推估的部分：** 隊徽是依主題與配色重畫的簡化圖樣，不是官方圖檔；頭盔上的中隊色帶、各國飛行服的確切色號與口袋位置、印度與瑞典等國的裝備搭配沒有逐項查證。暗星與 F/A-37 是虛構機，裝備為推估。
+
 
 ## 音效
 
-全部即時合成，沒有音檔。`soundModel.mixTargets(telemetry, profile, view)` 算出每個聲音的音量與頻率，引擎只負責平滑套用。
+爆炸、機砲、飛彈發射、命中與雷達警告為 `audio/` 內的 WAV，其餘即時合成；音檔載入失敗時也退回合成。
+
+爆炸聲以每秒 340 公尺傳播，由 `SoundField.js` 依鏡頭位置決定何時播放：3,400 公尺外約 10 秒後才聽到，飛離時更晚。`soundModel.mixTargets(telemetry, profile, view)` 算出每個聲音的音量與頻率，引擎只負責平滑套用。
 
 - 噴流：主頻約為 0.2 × 噴流速度 ÷ 噴口直徑，所以客機低沉、戰機較高；後燃器另加爆裂聲（陡峭壓力波）。
 - 客機風扇聲依葉片數與轉速計算；暗星衝壓為 2.5～16 kHz 的高頻嘶聲；F/A-37 依 `pulseHz` 產生脈衝。
@@ -393,6 +431,39 @@ PhoneFeed.update（telemetry）─ws-relay→ 手機儀表 10 Hz、震動事件�
 - **內置彈艙：** F-22 有機腹主彈艙與兩側彈艙，F-35A、F/A-37、暗星有主彈艙。按 `O` 可手動開啟或關閉。轟炸機使用原有的機腹艙門。
 - **不必開始靶機射擊也能發射：** 飛彈直飛 6 秒，不計分、不消耗彈藥，掛載 2.2 秒後恢復。必須離地，且時間倍速為 1x。
 - **調整掛載：** 修改 `src/config/WeaponLayouts.js`。
+
+### 投彈與氣動回饋
+
+- **落點準星（CCIP）：** 與炸彈實際落下使用同一個計算，計入飛機速度、俯衝角、坡度、重力與隨高度變化的空氣阻力。艙門未開時也計入開門時間。
+- **彈艙：** 開門時阻力增加、機頭微幅下沉；每投一枚重量減輕，機身微幅上浮。數值在 `TargetRange.js` 的 `LOADS`，上浮量刻意放大。
+- **引信：** 落地瞬間揚起煙塵與白色衝擊波，0.1 秒後才有火光與黑煙。
+- **高 G：** 持續超過約 5 G 時畫面邊緣變暗（`PilotStrain.js`），4.5 G 起機身震動；高 G 或大攻角時翼尖拉出渦流。
+
+### 飛彈與反制
+
+飛彈有推進時間，之後滑翔並逐漸失速；急轉彎會消耗速度。靶機被鎖定時警告器作響，飛彈接近時施放熱焰彈與干擾絲，有機率誘騙飛彈。見 `MissileFlight.js` 與 `Countermeasures.js`，數值都是遊戲參數。
+
+### 素材
+
+`python tools/media/generate.py` 重新產生 `audio/` 的音檔與 `ui/crosshair.png`。`node tools/bomber/export.mjs` 把程式產生的 B-2 匯出成 `models/bomber.glb`，左右彈艙門為 `BombBay_L`、`BombBay_R`；遊戲本身仍使用程式產生的外形，不讀取這個檔案。
+
+## 空中加油
+
+軍用機在空中按 `=` 呼叫 KC-46A 加油機（手機點「加油機」），它會出現在前方 6 公里、18,000 到 27,000 英尺之間，沿航線等速直飛。各機型使用自己的受油方式：
+
+| 方式 | 機型 | 怎麼接 |
+|---|---|---|
+| 硬管（flying boom） | F-16C、F-15EX、F-35A、F-22、暗星、C-17、C-5M、B-1B、B-2、B-52H | 飛到加油機尾部後下方並穩住，硬管會自己伸過來插入受油口 |
+| 軟管（probe and drogue） | F/A-18E、飆風、颱風、獅鷲 E、F/A-37 | 對準左翼下的浮錨，以 0.5 到 3 m/s 左右的速度把受油管推進去，再往前推一點才開始輸油 |
+
+- **自動加油**：自動駕駛開著時按 `=`，會合、對接、受油、脫離全部自動，加滿後回到原本航線。加油途中按 `K` 可在自動與手動之間切換，推桿也會接手。
+- **對接輔助**（設定中可關）：靠近後程式穩住飛機，方向鍵改為移動位置，油門改為前進後退，鬆手就停在原處。
+- **畫面**：左上是距離、接近速度與油量；下方瞄準圖把圓點移到中央，右側直條是前後位置。按 `C` 可切到加油機視角。硬管加油時機腹導引燈左排表示上下、右排表示前後，亮在中央的綠燈代表位置正確。
+- **跨洋航線**：航線說明會估算途中要加幾次油。燃油剩 35% 與 20% 而且到不了目的地時，時間會回到 1x 並提醒呼叫加油機。長程航線的戰機起飛時加滿油。
+- 接近太快、沒對準、超出油管範圍都會脫離，退後可再試；撞上加油機會墜毀。高度低於 10,000 英尺、接近目的地或靶機射擊中不能呼叫。
+- 練習：設定的起點選「空中加油」，直接從加油機後方開始。
+
+加油機的尺寸、可供油量與硬管流量取自 [GlobalSecurity 的 KC-46 規格](https://www.globalsecurity.org/military/systems/aircraft/kc-46-specs.htm)，F-15 受油口在左翼根、其他戰機在中線取自 [FighterSweep](https://fightersweep.com/2387/from-the-cockpit-nasa-f-15d-refueling/)，獅鷲受油管在左側取自 [Aircraft Recognition Guide](https://www.aircraftrecognitionguide.com/saab-39-gripen)（該頁只寫 C/D 型，E 型為推定）。油管長度、對接範圍與各機型受油速率是估計值；暗星與 F/A-37 是虛構機，分別比照 SR-71 與美國海軍戰機。
 
 ## 貨運與空投
 

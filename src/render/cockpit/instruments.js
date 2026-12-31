@@ -85,10 +85,17 @@ export function pfd(c, w, h, t) {
   tx(c, String(Math.round(t.heading) % 360).padStart(3, '0'), cx, h * 0.965, h * 0.055, C.green, 'center');
 }
 
-/** 導航圖：機首朝上，含跑道、峽谷路線與下一環 */
+/** 機頭在世界座標的方位；真實航線上 t.heading 是磁航向，畫地圖要用原始值 */
+export const course = (t) => t.worldHeading ?? t.heading;
+/** 目前的導航點：真實航線為目的機場，試飛場為基地 */
+export function steer(t, s) {
+  const f = s.nav?.field, x = f ? f.x : 0, z = f ? f.z : 0, dx = x - s.x, dz = z - s.z, rel = ((Math.atan2(dx, -dz) / RAD - course(t)) % 360 + 540) % 360 - 180;
+  return { x, z, name: f ? s.nav.arr.id : 'BASE', distance: Math.hypot(dx, dz), relative: rel, bearing: (t.heading + rel + 360) % 360 };
+}
+/** 導航圖：機首朝上，含跑道、航線、靶機、峽谷路線與下一環 */
 export function nav(c, w, h, t, s, range = 24000) {
   page(c, w, h);
-  const cx = w / 2, cy = h * 0.8, R = h * 0.68, k = R / range, a = -t.heading * RAD, q = Math.cos(a), n = Math.sin(a);
+  const cx = w / 2, cy = h * 0.8, R = h * 0.68, k = R / range, a = -course(t) * RAD, q = Math.cos(a), n = Math.sin(a);
   const map = (x, z) => { const dx = (x - s.x) * k, dz = (z - s.z) * k; return [cx + dx * q - dz * n, cy + dx * n + dz * q]; };
   c.save(); c.beginPath(); c.rect(0, h * 0.09, w, h * 0.91); c.clip();
   c.strokeStyle = C.line; c.lineWidth = 1.5; for (const f of [0.25, 0.5, 0.75]) { c.beginPath(); c.arc(cx, cy, R * f, Math.PI, TAU); c.stroke(); }
@@ -99,12 +106,17 @@ export function nav(c, w, h, t, s, range = 24000) {
     line(c, [cx + x * R, cy - y * R, cx + x * R * 0.965, cy - y * R * 0.965], C.ink, 1.5);
     if (d % 30 === 0) tx(c, d % 90 ? d / 10 : 'NESW'[d / 90], cx + x * R * 0.91, cy - y * R * 0.91, h * 0.045, C.ink, 'center');
   }
-  const [r0, r1] = [map(0, 0), map(0, -4500)]; line(c, [...r0, ...r1], C.ink, Math.max(3, 60 * k)); tx(c, 'BASE', r0[0] + 8, r0[1] + 8, h * 0.036, C.cyan);
+  if (s.nav) {
+    const F = s.nav.fields; if (F.length > 1) line(c, [...map(F[0].x, F[0].z), ...map(F.at(-1).x, F.at(-1).z)], C.magenta, 2);
+    F.forEach((f, i) => { const p = map(f.x, f.z), e = map(f.x + f.sin * 3500, f.z - f.cos * 3500); line(c, [...p, ...e], C.ink, Math.max(3, 60 * k)); tx(c, (i ? s.nav.arr : s.nav.dep).id, p[0] + 8, p[1] + 8, h * 0.036, C.cyan); });
+  } else { const [r0, r1] = [map(0, 0), map(0, -4500)]; line(c, [...r0, ...r1], C.ink, Math.max(3, 60 * k)); tx(c, 'BASE', r0[0] + 8, r0[1] + 8, h * 0.036, C.cyan); }
   if (s.rings) {
     c.strokeStyle = C.magenta; c.lineWidth = 2; c.beginPath(); s.rings.forEach((g, i) => { const p = map(g.x, g.z); i ? c.lineTo(...p) : c.moveTo(...p); }); c.stroke();
     if (s.target) { const p = map(s.target.x, s.target.z); c.fillStyle = C.amber; c.beginPath(); c.arc(...p, h * 0.014, 0, TAU); c.fill(); }
   }
-  for (const [name, x, z] of [['ALPS', 24000, -12000], ['ISLES', -27000, 0], ['CANYON', 0, -25000]]) { const p = map(x, z); if (Math.hypot(p[0] - cx, p[1] - cy) < R * 0.9) tx(c, name, ...p, h * 0.036, C.green, 'center'); }
+  if (s.refuel) { const p = map(s.refuel.world([0, 0, 0]).x, s.refuel.world([0, 0, 0]).z); if (Math.hypot(p[0] - cx, p[1] - cy) < R) { c.strokeStyle = C.green; c.lineWidth = 2; c.beginPath(); c.arc(...p, h * 0.016, 0, TAU); c.stroke(); tx(c, 'TKR', p[0] + h * 0.025, p[1], h * 0.034, C.green); } }
+  for (const d of s.range?.drones ?? []) { const p = map(d.x, d.z), q = h * 0.016; if (Math.hypot(p[0] - cx, p[1] - cy) > R) continue; c.fillStyle = C.red; c.beginPath(); c.moveTo(p[0], p[1] - q); c.lineTo(p[0] - q, p[1] + q * 0.8); c.lineTo(p[0] + q, p[1] + q * 0.8); c.fill(); if (d === s.range.target) { c.strokeStyle = C.ink; c.lineWidth = 1.5; c.beginPath(); c.arc(...p, q * 1.9, 0, TAU); c.stroke(); } }
+  if (!s.nav) for (const [name, x, z] of [['ALPS', 24000, -12000], ['ISLES', -27000, 0], ['CANYON', 0, -25000]]) { const p = map(x, z); if (Math.hypot(p[0] - cx, p[1] - cy) < R * 0.9) tx(c, name, ...p, h * 0.036, C.green, 'center'); }
   c.fillStyle = C.ink; c.beginPath(); c.moveTo(cx, cy - h * 0.03); c.lineTo(cx - h * 0.02, cy + h * 0.03); c.lineTo(cx + h * 0.02, cy + h * 0.03); c.fill();
   c.restore();
   tx(c, `GS ${Math.round(t.groundSpeed * KT)}  TAS ${Math.round(t.tas * KT)}`, w * 0.03, h * 0.045, h * 0.045, C.ink);
@@ -194,7 +206,7 @@ export function fighterEngine(c, w, h, t, s) {
   rows.forEach(([k, a], i) => { tx(c, k, w * 0.08, h * (0.72 + i * 0.075), h * 0.05, C.dim); tx(c, a, w * 0.92, h * (0.72 + i * 0.075), h * 0.055, i === 1 && t.afterburner > 0.05 ? C.amber : C.ink, 'right'); });
 }
 
-const OUTLINE = {
+export const OUTLINE = {
   'f-22': [[0, -10], [0.6, -8.4], [0.9, -5], [2, -4.2], [2.2, -1.4], [6.8, 2.7], [6.8, 3.9], [5.9, 4.8], [2.9, 5.7], [4.5, 7.3], [4.5, 8.5], [2.8, 8.9], [1.3, 7.6], [0.6, 6.8], [0, 6.2]],
   darkstar: [[0, -17.2], [1.1, -12], [1.7, -8], [2.4, -3], [3.2, 0.6], [6.4, 7.1], [7.2, 9.2], [7.2, 10.5], [2.4, 11.8], [2, 13], [0, 13]],
   'f-16c': [[0, -8.7], [0.3, -7.6], [0.55, -6], [0.7, -4.6], [1.3, -1.7], [4.7, 1.1], [4.75, 3.3], [1.2, 3.3], [1, 3.6], [2.8, 5.2], [2.8, 5.95], [0.9, 5.9], [0.5, 5.7], [0, 5.7]],

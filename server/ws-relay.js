@@ -27,7 +27,7 @@ import { WebSocketServer } from 'ws';
 import { loadCertificate } from './certificate.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.glb': 'model/gltf-binary', '.txt': 'text/plain' };
 const PUBLIC = /^\/(controller\.html|src\/mobile\/[\w-]+\.js)$/;       // 區域網路上其他裝置可讀的檔案
 const PRIVATE = /(^|[\\/])(\.[^\\/]*|node_modules)([\\/]|$)/;          // 任何人都不提供
 const MAX_MESSAGE = 2048, KEEP_ROOM = 90e3, TRIES = 8, LOCK = 60e3;

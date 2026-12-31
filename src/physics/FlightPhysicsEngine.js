@@ -418,6 +418,7 @@ export class FlightPhysicsEngine {
     this.external = null;  // 外力 (狀態向量, 引擎) => [北, 東, 下]（N，作用於重心）：攔截索、彈射器
     this.wind = [0, 0, 0]; // NED，m/s
     this.cargo = { mass: 0, x: 0 };        // 貨艙載重（kg）與其重心位置（機體 x，向前為正，m）
+    this.stores = { mass: 0, drag: 0, pitch: 0 };   // 掛載：重量（kg）、艙門阻力係數、低頭角加速度（rad/s²，動壓 15 kPa 時）
     this.aero = new AeroModel(config);
     this.engine = new PropulsionSystem(config);
     this.fcs = new FlightControlSystem(config);
@@ -520,6 +521,12 @@ export class FlightPhysicsEngine {
   /** 即時更新貨艙載重：總質量、慣性與重心在下一個物理步生效 */
   setCargo(mass, x = 0) { this.cargo.mass = Math.max(0, mass); this.cargo.x = x; this._updateMass(); }
 
+  /** 武器掛載：重量、艙門開啟的寄生阻力係數（以翼面積計）與低頭角加速度（rad/s²，動壓 15 kPa 時）；下一個物理步生效 */
+  setStores({ mass = 0, drag = 0, pitch = 0 } = {}) { const s = this.stores; if (s.mass !== mass) { s.mass = mass; this._updateMass(); } s.drag = drag; s.pitch = pitch; }
+
+  /** 沿機體上方的瞬間速度變化（m/s）：投彈後重量減輕的上浮 */
+  kick(up) { const [w, x, y, z] = this.x.subarray(6, 10); this.x[3] -= 2 * (x * z + w * y) * up; this.x[4] -= 2 * (y * z - w * x) * up; this.x[5] -= (1 - 2 * (x * x + y * y)) * up; }
+
   /** 'NORMAL' | 'UNLIMITED' | 'DIRECT' */
   setFcsMode(mode) { this.fcs.setMode(mode, this.ctrl[1]); }
 
@@ -614,7 +621,7 @@ export class FlightPhysicsEngine {
 
   _updateMass() {
     const c = this.cfg, v = c.geometry.swing;
-    this.mass = c.mass.empty + this.fuel + this.payload + this.cargo.mass;
+    this.mass = c.mass.empty + this.fuel + this.payload + this.cargo.mass + this.stores.mass;
     this.cg = (this.cargo.mass * this.cargo.x) / this.mass;              // 重心相對設計位置的前移量（m）
     this.inertia = c.geometry.gyration.map((k, i) => this.mass * (v ? lerp(k, v.gyration[i], this.pos?.wing ?? 0) : k) ** 2);
   }
@@ -661,7 +668,7 @@ export class FlightPhysicsEngine {
        滾轉阻尼、失速自旋（autorotation）、反向偏航都由此自然產生 */
     const o = this._opt, dv = c.devices, P = this.pos;
     o.dCl = P.flaps * dv.flaps.dCl + P.airbrake * dv.airbrake.dCl;
-    o.dCd = P.flaps * dv.flaps.dCd + P.gear * dv.gear.dCd + P.airbrake * dv.airbrake.dCd + (dv.ramp ? P.ramp * dv.ramp.dCd : 0);
+    o.dCd = P.flaps * dv.flaps.dCd + P.gear * dv.gear.dCd + P.airbrake * dv.airbrake.dCd + (dv.ramp ? P.ramp * dv.ramp.dCd : 0) + this.stores.drag;
     const hb = (16 * Math.max(F.agl, 1)) / b;
     o.groundEffect = (hb * hb) / (1 + hb * hb);
     F.stallPos = a.alphaStall + P.flaps * dv.flaps.dAlphaStall;
@@ -802,6 +809,7 @@ export class FlightPhysicsEngine {
       m += this.cg * fz; n -= this.cg * fy;
       free[1] += this.cg * aeroZ;
     }
+    if (this.stores.pitch) m -= this.inertia[1] * this.stores.pitch * Math.min(1.5, qbar / 15000);   // 開關艙門的俯仰擾動：飛控事先不知道，只能靠回授修正，所以機頭會微幅下沉
     l += A[0] * dr; m += A[1] * de; n += A[2] * dy;
     l += this._buffet[0]; m += this._buffet[1]; n += this._buffet[2];
 

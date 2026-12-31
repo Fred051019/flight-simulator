@@ -69,6 +69,9 @@ export function voiceScript(a) {
 /** 進場前保持高度：一般 3,000 ft；標高較高的機場改為場面上方約 2,500 ft */
 export const interceptAltitude = (a) => Math.max(3000, Math.ceil((a.elevation / 0.3048 + 2500) / 500) * 500);
 
+/** 無線電呼號，供加油機的通話使用 */
+export const callSign = (config) => (CALLSIGNS[config.id] ?? ['FLIGHT', '1']).join(' ');
+
 export class AtcController {
   constructor() { this.phase = 'off'; this.wait = 0; }
 

@@ -33,6 +33,7 @@ export class InputManager {
     this.enabled = false;
     this.trigger = this.gun = false;          // 機砲：靶機射擊時專用鍵或輪煞鍵都算（trigger），平時只認專用鍵（gun）
     this.bay = false;                         // WeaponSystem 要求開啟機腹艙門（大型軍機），由 main.js 指定
+    this.drive = 0;
     this.phone = new PhoneLink();
     this.touch = null;                        // 觸控裝置由 main.js 指定，見 TouchControls.js
     this.pad = this._loadPad();
@@ -149,6 +150,7 @@ export class InputManager {
     s.throttle = clamp(s.throttle + change * 0.45 * dt, 0, 1);
     if (s.afterburner && (change < -0.05 || (lever && s.throttle < 0.9))) s.afterburner = false;          // 收油門即關閉後燃器
     if (s.afterburner) s.throttle = 1;
+    this.drive = clamp(change, -1, 1);                          // 玩家正在加減油門的方向：空中加油的對接輔助用來前後移動
     const brake = held('brake');
     this.gun = held('gun') || this.phone.gun || !!this.touch?.brake; this.trigger = this.gun || brake;
     sim.setInput({ ...out, ...s, ramp: this.bay ? 1 : s.ramp, brake: brake ? 1 : 0, reverse: brake });

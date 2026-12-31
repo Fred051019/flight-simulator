@@ -141,7 +141,7 @@ const PREMULTIPLIED = { blending: THREE.CustomBlending, blendSrc: THREE.OneFacto
 
 /** 翼尖渦流：以絕對座標記錄軌跡，再轉成面向攝影機的帶狀面 */
 class VortexTrail {
-  constructor(scene, color, max = 220, life = 2.4) {
+  constructor(scene, color, max = 220, life = 3.2) {
     this.max = max; this.life = life;
     this.points = [];
     const g = (this.geometry = new THREE.BufferGeometry());
@@ -183,7 +183,7 @@ class VortexTrail {
       const k = i * 6;
       this.pos[k] = x - sx; this.pos[k + 1] = y - sy; this.pos[k + 2] = z - sz;
       this.pos[k + 3] = x + sx; this.pos[k + 4] = y + sy; this.pos[k + 5] = z + sz;
-      const al = p.s * (1 - age) ** 1.5 * 0.75;
+      const al = p.s * (1 - age) ** 1.4 * 0.95;
       this.data[i * 4] = this.data[i * 4 + 2] = al;
       this.data[i * 4 + 1] = -1; this.data[i * 4 + 3] = 1;
     }
@@ -310,7 +310,7 @@ export class AeroEffects {
 
     /* 翼尖渦流：高 G 或高攻角、且空氣潮濕時凝結 */
     const f = this.config.fcs;
-    const load = Math.max(smooth(0.32, 0.75, Math.abs(t.nz) / f.nzMax) * (t.nz > 1.6 ? 1 : 0), smooth(0.55, 0.9, (Math.abs(t.alpha) * Math.PI) / 180 / f.alphaMax));
+    const load = Math.max(smooth(0.3, 0.62, Math.abs(t.nz) / f.nzMax) * (t.nz > 1.6 ? 1 : 0), smooth(0.42, 0.75, (Math.abs(t.alpha) * Math.PI) / 180 / f.alphaMax));
     const wet = 1 - smooth(5000, 14000, t.altitude);
     const strength = load * wet * smooth(45, 90, t.tas);
     for (let i = 0; i < 2; i++) {

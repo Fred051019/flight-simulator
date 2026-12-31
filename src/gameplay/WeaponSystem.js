@@ -36,6 +36,8 @@ export class WeaponSystem {
   get hasBay() { return Object.keys(this.open).length > 0; }
   /** 開得最大的艙門：0 關 ~ 1 開 */
   get openness() { return Math.max(0, ...Object.values(this.open)); }
+  /** 機腹艙門還要幾秒才開到可以投彈；rate 為每秒開度 */
+  openTime(rate = 0.28) { return 'ramp' in this.open ? Math.max(0, BAY.ready - this.open.ramp) / rate : 0; }
   max(kind) { let n = 0; for (const s of this.stations) if (s.kind === kind) n++; return n; }
   count(kind) { let n = 0; for (const s of this.stations) if (s.kind === kind && s.loaded) n++; return n; }
   name(kind) { return weaponName(this.config?.id, kind); }

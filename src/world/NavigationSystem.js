@@ -6,6 +6,7 @@
  */
 import { NM, RouteFrame, bearing, distance, wrap180, wrap360 } from './geodesy.js';
 import { declination } from './geomagnetism.js';
+import { refuelOf } from '../config/RefuelConfigs.js';
 import { fromField, toField } from './geoTerrain.js';
 
 const FT = 0.3048, KT = 0.514444, RAD = Math.PI / 180;
@@ -120,10 +121,10 @@ export class NavigationSystem {
   }
 }
 
-/** 客機依航程加油（含備用油），受最大起飛重量限制；戰機維持原設定 */
+/** 客機依航程加油（含備用油），受最大起飛重量限制；戰機維持原設定，航程較長時加滿，途中再空中加油 */
 export function tripFuel(config, nm, cargo = 0) {
   const m = config.mass;
-  if (config.category !== 'airliner') return m.defaultFuel;
+  if (config.category !== 'airliner') return (refuelOf(config)?.burn ?? 0) * nm > m.defaultFuel * 0.75 ? m.maxFuel : m.defaultFuel;
   return Math.min(m.maxFuel, m.maxTakeoff - m.empty - m.payload - cargo, m.maxFuel * 0.13 + nm * burnOf(config));
 }
 /** 公斤／海浬（巡航平均，含起飛爬升的攤提） */

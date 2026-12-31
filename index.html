@@ -20,7 +20,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1218; col
 [hidden] { display: none !important; }
 #view, #hud { position: fixed; inset: 0; width: 100%; height: 100%; }
 #view canvas { display: block; touch-action: none; }
-#hud { pointer-events: none; }
+#hud, #blackout { pointer-events: none; }
+#blackout { position: fixed; inset: 0; }
 button, select { font: inherit; color: inherit; border: 1px solid var(--line); background: rgba(170, 215, 235, .07); border-radius: 5px; min-height: 40px; padding: 6px 12px; cursor: pointer; }
 button:hover, select:hover { background: rgba(170, 215, 235, .17); }
 :is(button, select, input):focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
@@ -57,7 +58,8 @@ button[aria-pressed=true] { background: var(--ink); color: #0d1820; border-color
 #route :disabled { opacity: .4; cursor: default; }
 #route button { white-space: nowrap; }
 .local :is(#trip, #warp, #ap, #skip) { display: none; }
-@media (max-width: 1240px) { #route select { width: 150px; } #trip { gap: 4px 10px; } }
+@media (max-width: 1500px) { #route select { width: 150px; } #trip { gap: 4px 10px; } }
+@media (max-width: 1240px) and (min-width: 1001px) { #rangeBox { display: none; } }
 @media (max-width: 1000px) { #route { flex-wrap: wrap; padding: 4px 8px; } #route label { flex: 1 1 40%; } #route label span { display: none; } #route select { width: 100%; } #trip { flex: 1 1 100%; order: 3; justify-content: flex-start; } }
 
 /* 訊息欄：塔台字幕與操作提示。固定在右上角，窄視窗改到右下角，不進入前方視野 */
@@ -165,10 +167,11 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 .touch { --bar: 52px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
 .touch * { -webkit-tap-highlight-color: transparent; touch-action: none; }
 .touch :is(#menu, #menu *, #keys, #keys *, #bar *, #route *) { touch-action: pan-x pan-y; }
+#crewNote { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--dim); } #pickCrew button { flex: 1 1 100%; text-align: left; }
 #loadNote { margin: 8px 0 0; font-size: 12px; color: var(--dim); } #loadNote:empty { display: none; }
 .touch #bar, .touch #route { flex-wrap: nowrap; gap: 8px; padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
 .touch #bar select { flex: 1 1 200px; order: 0; } .touch #spawns { flex: 0 1 auto; } .touch :is(#spawns, #tools) button { padding: 4px 9px; font-size: 13px; min-height: 38px; }
-.touch #route label { flex: 0 1 200px; } .touch #route :is(#warp, #ap, #skip) { display: none; } .touch #trip { order: 0; flex: 1 1 auto; }
+.touch #route label { flex: 0 1 200px; } .touch #route :is(#warp, #ap, #skip, #aar) { display: none; } .touch #trip { order: 0; flex: 1 1 auto; }
 .touch #full { display: none; }
 @media (max-width: 760px) { .touch #trip span + span, .touch #spawns kbd { display: none; } .touch #bar select { min-width: 120px; flex-basis: 140px; } }
 .touch #hints, .touch #data { display: none; }
@@ -217,6 +220,7 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 </head>
 <body>
 <div id="view"></div>
+<div id="blackout" hidden></div>
 <canvas id="hud"></canvas>
 
 <header id="bar" class="glass">
@@ -233,10 +237,11 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
 <nav id="route" class="glass local" aria-label="航線規劃">
   <label><span>起飛</span><select id="dep" aria-label="起飛機場"></select></label>
   <label><span>目的地</span><select id="arr" aria-label="目的機場"></select></label>
-  <div id="trip"><span>剩餘<b id="left">—</b></span><span>預計飛行<b id="eta">—</b></span></div>
+  <div id="trip"><span>剩餘<b id="left">—</b></span><span>預計飛行<b id="eta">—</b></span><span id="rangeBox" hidden>可飛<b id="rangeLeft">—</b></span></div>
   <div id="warp" role="group" aria-label="時間倍速"><button type="button" data-warp="1" aria-pressed="true">1x</button><button type="button" data-warp="4" aria-pressed="false">4x</button><button type="button" data-warp="16" aria-pressed="false">16x</button></div>
   <button id="ap" type="button" aria-pressed="false">自動駕駛</button>
   <button id="skip" type="button">跳轉至進場</button>
+  <button id="aar" type="button" aria-pressed="false" hidden>呼叫加油機</button>
 </nav>
 <div id="messages" aria-live="polite">
   <aside id="radio" class="glass" aria-label="塔台無線電" hidden><b id="radioWho"></b><p id="radioText" lang="en"></p><p id="radioZh"></p></aside>
@@ -274,7 +279,9 @@ input[type=range] { width: 100%; accent-color: var(--go); min-height: 32px; marg
   <div id="touchSettings" hidden><h2>操控方式</h2><div id="pickStick" class="row"></div><h2 style="margin-top:12px">搖桿上下</h2><div id="pickInvert" class="row"></div><h2 style="margin-top:12px">按鍵大小</h2><div id="pickSize" class="row"></div></div>
   <div><h2>音量</h2><div class="slide"><input id="volume" type="range" min="0" max="100" step="5" aria-label="音量"><output id="volumeText"></output></div></div>
   <div><h2>其他開始位置</h2><div id="pickStart" class="row"></div></div>
+  <div><h2>空中加油對接輔助</h2><div id="pickAssist" class="row"></div></div>
   <div><h2>塔台字幕</h2><div id="pickCaption" class="row"></div></div>
+  <div id="crewBox" hidden><h2>飛行員</h2><div id="pickCrew" class="row"></div><div id="pickRear" class="row" style="margin-top:8px" hidden></div><p id="crewNote"></p></div>
   <div><h2>起始視角</h2><div id="pickView" class="row"></div></div>
   <div><h2>峽谷光環離地高度</h2><div id="pickRing" class="row"></div></div>
   <div><h2>時段</h2><div id="pickTime" class="row"></div></div>
@@ -322,7 +329,7 @@ npm start</pre><p>再用電腦開啟 <code>http://localhost:8080</code>。</p></
   <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
   <div id="touchNav"><button type="button" data-act="carrier" data-t="carrier" class="primary" hidden></button><button type="button" data-act="autopilot" data-t="autopilot" aria-label="自動駕駛">自駕</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
   <div id="touchActs">
-    <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button><button type="button" data-act="nextTarget" data-t="nextTarget" hidden>目標<b></b></button><button type="button" data-act="range" data-t="range" hidden>靶機<b></b></button>
+    <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button><button type="button" data-act="nextTarget" data-t="nextTarget" hidden>目標<b></b></button><button type="button" data-act="range" data-t="range" hidden>靶機<b></b></button><button type="button" data-act="refuel" data-t="refuel" hidden>加油機<b></b></button>
     <button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button><button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="camera">視角<b>切換</b></button>
   </div>
 </div>

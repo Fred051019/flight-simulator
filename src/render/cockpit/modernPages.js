@@ -1,14 +1,14 @@
 /**
- * modernPages.js — F-16C、F/A-18E、F-15EX、F-35A 與 A350 的顯示器頁面
+ * modernPages.js — 指針式儀表、F-16C 與 F/A-18E 的專用顯示器、備用顯示器與 A350 的頁面（戰機的大螢幕見 fighterPages.js）
  *
  * 介面與 instruments.js 相同：(c, w, h, t, s)。只含飛行、導航、引擎與系統資料。
  */
-import { C, FT, KT, RAD, TAU, clamp, egt, efb, fighterEngine, flightControls, horizon, line, nav, nozzle, page, pfd, systems, tape, tx } from './instruments.js';
+import { C, FT, KT, RAD, TAU, clamp, egt, efb, fighterEngine, flightControls, horizon, line, nav, nozzle, page, pfd, steer, systems, tape, tx } from './instruments.js';
 
 const hdg = (t) => String(Math.round(t.heading) % 360).padStart(3, '0');
 
 /** 在子區域內畫另一頁 */
-function sub(c, x, y, w, h, f, t, s) { c.save(); c.translate(x, y); c.beginPath(); c.rect(0, 0, w, h); c.clip(); f(c, w, h, t, s); c.restore(); }
+export function sub(c, x, y, w, h, f, t, s) { c.save(); c.translate(x, y); c.beginPath(); c.rect(0, 0, w, h); c.clip(); f(c, w, h, t, s); c.restore(); }
 
 /* ───────── 指針式儀表（F-16、F/A-18 的備用與引擎儀表） ───────── */
 
@@ -47,17 +47,17 @@ function hsi(c, x, y, r, t, s) {
     const a = (d - t.heading) * RAD, q = d % 30 ? 0.86 : 0.8; line(c, [x + Math.sin(a) * r * 0.92, y - Math.cos(a) * r * 0.92, x + Math.sin(a) * r * q, y - Math.cos(a) * r * q], C.ink, 1.5);
     if (d % 30 === 0) { c.save(); c.translate(x + Math.sin(a) * r * 0.67, y - Math.cos(a) * r * 0.67); c.rotate(a); tx(c, d % 90 ? d / 10 : 'NESW'[d / 90], 0, 0, r * 0.17, C.ink, 'center'); c.restore(); }
   }
-  const b = Math.atan2(-s.x, s.z) - t.heading * RAD; line(c, [x + Math.sin(b) * r * 0.5, y - Math.cos(b) * r * 0.5, x - Math.sin(b) * r * 0.5, y + Math.cos(b) * r * 0.5], C.amber, r * 0.05);
+  const n = steer(t, s), b = n.relative * RAD; line(c, [x + Math.sin(b) * r * 0.5, y - Math.cos(b) * r * 0.5, x - Math.sin(b) * r * 0.5, y + Math.cos(b) * r * 0.5], C.amber, r * 0.05);
   c.fillStyle = C.amber; c.beginPath(); c.arc(x + Math.sin(b) * r * 0.5, y - Math.cos(b) * r * 0.5, r * 0.06, 0, TAU); c.fill();
   c.fillStyle = C.ink; c.beginPath(); c.moveTo(x, y - r * 0.12); c.lineTo(x - r * 0.08, y + r * 0.1); c.lineTo(x + r * 0.08, y + r * 0.1); c.fill();
-  tx(c, `${(Math.hypot(s.x, s.z) / 1852).toFixed(0)} NM`, x, y + r * 0.3, r * 0.15, C.green, 'center');
+  tx(c, `${(n.distance / 1852).toFixed(0)} NM`, x, y + r * 0.3, r * 0.15, C.green, 'center');
 }
 
 /* ───────── F-16C ───────── */
 
-/** 中央台：空速、高度、姿態球、升降率、水平狀態指示器、燃油 */
+/** 中央台：空速、高度、攻角、姿態球、升降率、水平狀態指示器 */
 export function vipPedestal(c, w, h, t, s) {
-  c.fillStyle = '#23282b'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#3d4447'; c.fillRect(0, 0, w, h);
   const r = w * 0.215, vs = t.verticalSpeed * FT * 60 / 1000;
   gauge(c, w * 0.24, h * 0.18, r, t.eas * KT, { label: 'KIAS', min: 80, max: 850, marks: [80, 200, 400, 600, 850], red: 800, sub: 4 });
   altimeter(c, w * 0.76, h * 0.18, r, t);
@@ -68,12 +68,15 @@ export function vipPedestal(c, w, h, t, s) {
     for (let i = -2; i <= 2; i++) line(c, [x - w * 0.05, h * 0.51 - i * h * 0.055, x - w * 0.02, h * 0.51 - i * h * 0.055], C.dim, 1.5);
     c.fillStyle = col; c.fillRect(x - w * 0.045, y - 2.5, w * 0.09, 5); tx(c, k, x, h * 0.665, h * 0.026, C.dim, 'center');
   }
-  hsi(c, w * 0.42, h * 0.84, w * 0.235, t, s);
-  gauge(c, w * 0.83, h * 0.85, w * 0.145, t.fuel * 2.2046 / 1000, { label: 'FUEL', min: 0, max: 8, marks: [0, 2, 4, 6, 8], a0: -120, a1: 120 });
+  hsi(c, w * 0.5, h * 0.82, w * 0.27, t, s);
+  // 兩側：儀表模式與燃油量選擇旋鈕（燃油表在右側輔助台）
+  for (const [x, label, marks] of [[w * 0.11, 'INSTR MODE', ['NAV', 'TCN', 'ILS']], [w * 0.89, 'FUEL QTY SEL', ['NORM', 'RSVR', 'INT']]]) {
+    face(c, x, h * 0.82, w * 0.055); line(c, [x, h * 0.82, x + w * 0.02, h * 0.82 - w * 0.035], C.ink, 3); tx(c, label, x, h * 0.9, h * 0.017, C.ink, 'center'); marks.forEach((m, i) => tx(c, m, x + (i - 1) * w * 0.055, h * (i === 1 ? 0.755 : 0.772), h * 0.015, C.ink, 'center'));
+  }
 }
 /** 右前方直列引擎儀表：滑油、噴口、轉速、渦輪溫度 */
 export function engineStack(c, w, h, t) {
-  c.fillStyle = '#23282b'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#3d4447'; c.fillRect(0, 0, w, h);
   const r = Math.min(w * 0.44, h * 0.115);
   gauge(c, w / 2, h * 0.125, r, 20 + 45 * t.rpm, { label: 'OIL', min: 0, max: 100, marks: [0, 50, 100] });
   gauge(c, w / 2, h * 0.375, r, nozzle(t) * 100, { label: 'NOZ POS', min: 0, max: 100, marks: [0, 50, 100] });
@@ -83,8 +86,8 @@ export function engineStack(c, w, h, t) {
 /** 資料輸入顯示器（琥珀綠五行字） */
 export function ded(c, w, h, t, s) {
   c.fillStyle = '#060a06'; c.fillRect(0, 0, w, h);
-  const G = '#9dff70', brg = ((Math.atan2(-s.x, s.z) / RAD) + 360) % 360;
-  [`UHF 251.00   STPT 1`, `HDG ${hdg(t)}  BRG ${String(Math.round(brg)).padStart(3, '0')}`, `DST ${(Math.hypot(s.x, s.z) / 1852).toFixed(1).padStart(5)} NM`, `WIND 000/00`, `M ${t.mach.toFixed(2)}  ${s.input.gearDown ? 'GEAR DN' : 'T 121X'}`].forEach((v, i) => tx(c, v, w * 0.05, h * (0.13 + i * 0.185), h * 0.15, G));
+  const G = '#9dff70', n = steer(t, s), brg = n.bearing;
+  [`UHF 251.00  STPT ${n.name}`, `HDG ${hdg(t)}  BRG ${String(Math.round(brg)).padStart(3, '0')}`, `DST ${(n.distance / 1852).toFixed(1).padStart(5)} NM`, `WIND 000/00`, `M ${t.mach.toFixed(2)}  ${s.input.gearDown ? 'GEAR DN' : 'T 121X'}`].forEach((v, i) => tx(c, v, w * 0.05, h * (0.13 + i * 0.185), h * 0.15, G));
 }
 
 /* ───────── F/A-18E ───────── */
@@ -105,26 +108,15 @@ export function efd(c, w, h, t, s) {
 }
 /** 右下備用儀表：姿態、空速、高度、升降率 */
 export function standbyCluster(c, w, h, t) {
-  c.fillStyle = '#23282b'; c.fillRect(0, 0, w, h);
+  c.fillStyle = '#3d4447'; c.fillRect(0, 0, w, h);
   const r = Math.min(w, h) * 0.22;
   adi(c, w * 0.27, h * 0.27, r, t); altimeter(c, w * 0.73, h * 0.73, r, t);
   gauge(c, w * 0.73, h * 0.27, r, t.eas * KT, { label: 'KTS', min: 50, max: 850, marks: [50, 250, 450, 650, 850], sub: 2 });
   gauge(c, w * 0.27, h * 0.73, r, t.verticalSpeed * FT * 60 / 1000, { label: 'VSI', min: -6, max: 6, marks: [-6, -3, 0, 3, 6], a0: -250, a1: 70 });
 }
 
-/* ───────── F-15EX：單片 10×19 吋大型顯示器 ───────── */
+/* ───────── 備用顯示器 ───────── */
 
-export function largeArea(c, w, h, t, s) {
-  c.fillStyle = C.bg; c.fillRect(0, 0, w, h);
-  const b = h * 0.09, H = h - b;
-  const cells = ['MENU', `HDG ${hdg(t)}`, `${Math.round(t.eas * KT)} KCAS`, `M ${t.mach.toFixed(2)}`, `${Math.round(t.altitude * FT / 10) * 10} FT`, `FUEL ${Math.round(t.fuel * 2.2046 / 100) * 100}`, s.input.gearDown ? 'GEAR DN' : 'GEAR UP'];
-  cells.forEach((v, i) => { const x = (w / cells.length) * i; c.strokeStyle = C.line; c.lineWidth = 1.5; c.strokeRect(x + 2, 2, w / cells.length - 4, b - 4); tx(c, v, x + w / cells.length / 2, b * 0.52, b * 0.36, C.cyan, 'center'); });
-  sub(c, 0, b, w * 0.32, H, pfd, t, s);
-  sub(c, w * 0.325, b, w * 0.36, H, (...a) => nav(...a, 30000), t, s);
-  sub(c, w * 0.69, b, w * 0.31, H * 0.53, fighterEngine, t, s);
-  sub(c, w * 0.69, b + H * 0.54, w * 0.31, H * 0.46, flightControls, t, s);
-  line(c, [w * 0.3225, b, w * 0.3225, h, w * 0.6875, b, w * 0.6875, h, w * 0.6875, b + H * 0.535, w, b + H * 0.535], C.line, 3);
-}
 /** 備用飛行顯示器 */
 export function standbyDisplay(c, w, h, t) {
   horizon(c, 0, 0, w, h, t, h / 46);
@@ -135,25 +127,6 @@ export function standbyDisplay(c, w, h, t) {
 }
 /** 引擎、燃油、液壓 */
 export function engineFuelHyd(c, w, h, t, s) { efd(c, w, h * 0.8, t, s); c.fillStyle = C.bg; c.fillRect(0, h * 0.8, w, h * 0.2); [['PC1', 3000], ['UTL', 3000], ['PC2', 3000]].forEach(([k, v], i) => { tx(c, k, w * (0.18 + i * 0.32), h * 0.85, h * 0.06, C.dim, 'center'); tx(c, v, w * (0.18 + i * 0.32), h * 0.94, h * 0.07, C.green, 'center'); }); }
-
-/* ───────── F-35A：20×8 吋全景顯示器 ───────── */
-
-export function panoramic(c, w, h, t, s) {
-  c.fillStyle = C.bg; c.fillRect(0, 0, w, h);
-  const top = h * 0.1, H = h - top, q = w / 4;
-  // 頂端功能列
-  const f = clamp(t.fuel / s.config.mass.maxFuel, 0, 1), lit = (on, a, b) => (on ? [a, C.amber] : [b, C.green]);
-  const cells = [['ENG', `${Math.round(t.rpm * 100)}%`, t.afterburner > 0.05 ? C.amber : C.green], ['FUEL', `${Math.round(f * 100)}%`, f < 0.12 ? C.red : C.green], ['GEAR', ...lit(t.gear > 0.01, 'DN', 'UP')], ['FCS', ...lit(t.fcsMode !== 'NORMAL', t.fcsMode.slice(0, 5), 'OK')], ['ICAWS', ...lit(t.warnings.stall || t.warnings.overG || t.warnings.overspeed, 'WARN', '0')], ['NAV', hdg(t), C.green], ['TIME', new Date(s.time * 1000).toISOString().slice(11, 19), C.ink]];
-  cells.forEach(([k, v, col], i) => { const x = (w / cells.length) * i, cw = w / cells.length; c.strokeStyle = C.line; c.lineWidth = 1.5; c.strokeRect(x + 2, 2, cw - 4, top - 4); tx(c, k, x + cw * 0.08, top * 0.52, top * 0.34, C.dim); tx(c, v, x + cw * 0.93, top * 0.52, top * 0.42, col, 'right'); });
-  // 四個入口：大圖在上，兩側入口下方附小視窗
-  sub(c, 0, top, q, H * 0.64, fighterEngine, t, s);
-  sub(c, 0, top + H * 0.65, q / 2, H * 0.35, systems, t, s); sub(c, q / 2, top + H * 0.65, q / 2, H * 0.35, efd, t, s);
-  sub(c, q, top, q, H, pfd, t, s);
-  sub(c, q * 2, top, q * 1.15, H, (...a) => nav(...a, 36000), t, s);
-  sub(c, q * 3.15, top, q * 0.85, H * 0.64, flightControls, t, s);
-  sub(c, q * 3.15, top + H * 0.65, q * 0.85, H * 0.35, (...a) => nav(...a, 9000), t, s);
-  line(c, [q, top, q, h, q * 2, top, q * 2, h, q * 3.15, top, q * 3.15, h, 0, top + H * 0.645, q, top + H * 0.645, q * 3.15, top + H * 0.645, w, top + H * 0.645], C.line, 3);
-}
 
 /* ───────── A350 ───────── */
 

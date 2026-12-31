@@ -21,31 +21,36 @@ export class CockpitInterior {
     k.helmet = false;
     k.begin(false);
     this.view = LAYOUTS[config.id](k, spec);
+    k.finish();
+    this.slow = k.screens.map((q, i) => (q.fast ? -1 : i)).filter((i) => i >= 0);
     // 雙座機型以機身中線為基準，單座以眼睛為基準
     const [ex, ey, ez] = spec.eye;
     k.group.position.set(this.view.shift ? 0 : ex, ey, ez);
     const c = this.view.cut, at = (p) => ({ x: p[0] + ex, y: p[1] + ey, z: p[2] + ez });
     this.cut = c ? { lo: at(c.lo), hi: at(c.hi) } : { lo: NONE, hi: NONE };
+    this.open = this.view.open ? { lo: at(this.view.open.lo), hi: at(this.view.open.hi) } : c ? { lo: { ...this.cut.lo, x: ex - 0.42 }, hi: { ...this.cut.hi, x: ex + 0.42 } } : this.cut;
     k.group.visible = false;
     this.next = 0; this.last = -1; this.fresh = true;
     return k.group;
   }
 
-  /** s：{ input, x, z, rings, target, time } */
+  /** s：{ input, x, z, rings, target, time, closeUp } */
   update(t, visible, s) {
     const k = this.kit;
     if (visible && !k.group.visible) this.fresh = true;
     k.group.visible = visible;
-    airframe.uCutLo.value = visible ? this.cut.lo : NONE;
-    airframe.uCutHi.value = visible ? this.cut.hi : NONE;
+    const cut = visible && s.closeUp ? this.open : this.cut;                    // 飛行員特寫：只挖開艙口，保留兩側的機身外皮
+    airframe.uCutLo.value = visible ? cut.lo : NONE;
+    airframe.uCutHi.value = visible ? cut.hi : NONE;
     if (!visible) return;
     s.config = this.config;
     for (const f of k.moving) f(t, s);
     if (this.fresh) { k.screens.forEach((_, i) => k.draw(i, t, s)); this.fresh = false; k.texture.needsUpdate = true; this.last = s.time; return; }
     if (Math.abs(s.time - this.last) < REFRESH) return;
     this.last = s.time;
-    const n = Math.min(2, k.screens.length);                       // 每批重畫兩具，分散負擔
-    for (let i = 0; i < n; i++) { k.draw(this.next % k.screens.length, t, s); this.next++; }
+    k.screens.forEach((q, i) => { if (q.fast) k.draw(i, t, s); });
+    const n = Math.min(2, this.slow.length);                       // 其餘每批輪流重畫兩具，分散負擔
+    for (let i = 0; i < n; i++) { k.draw(this.slow[this.next % this.slow.length], t, s); this.next++; }
     k.texture.needsUpdate = true;
   }
 

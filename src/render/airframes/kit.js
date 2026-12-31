@@ -287,17 +287,13 @@ export class Builder {
     return c;
   }
 
-  /** 座艙罩內可見的飛行員與彈射椅；[x, y, z] 為頭部中心 */
-  pilot([x, y, z], tint = 0x9aa0a5) {
-    const suit = new THREE.MeshStandardMaterial({ color: 0x3d4437, roughness: 0.9 }), shell = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.35 });
-    const node = new THREE.Group(), add = (g, m, px, py, pz) => { const o = new THREE.Mesh(g, m); o.position.set(px, py, pz); node.add(o); };
-    add(new THREE.SphereGeometry(0.135, 20, 16), shell, x, y, z);
-    add(new THREE.SphereGeometry(0.125, 16, 10, 0, 6.3, 0, 1.7).rotateX(-1.45), new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.08, metalness: 0.7 }), x, y - 0.005, z - 0.03);
-    add(new THREE.CapsuleGeometry(0.19, 0.18, 4, 12).rotateZ(Math.PI / 2), suit, x, y - 0.3, z + 0.02);
-    add(new THREE.BoxGeometry(0.42, 0.62, 0.12), this.dark, x, y - 0.1, z + 0.22);
-    add(new THREE.BoxGeometry(0.5, 0.14, 0.42), this.dark, x, y - 0.3, z - 0.72);
+  /** 座艙罩內可見的彈射椅與儀表台；[x, y, z] 為頭部中心。飛行員見 render/crew/PilotFigure.js */
+  pilot([x, y, z]) {
+    const node = new THREE.Group(), add = (g, px, py, pz) => { const o = new THREE.Mesh(g, this.dark); o.position.set(px, py, pz); node.add(o); };
+    add(new THREE.BoxGeometry(0.34, 0.62, 0.1), x, y - 0.14, z + 0.27);
+    add(new THREE.BoxGeometry(0.5, 0.14, 0.42), x, y - 0.3, z - 0.72);
     this.root.add(node);
-    this.rig.canopy.push(node);
+    this.rig.canopy.push(node); (this.rig.seats ??= []).push([x, y, z]);
   }
 
   /**

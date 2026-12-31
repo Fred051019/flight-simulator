@@ -18,6 +18,8 @@ import { AeroEffects } from './AeroEffects.js';
 import { CameraController } from './CameraController.js';
 import { AircraftModelLoader, animateAircraft } from './AircraftModelLoader.js';
 import { CockpitInterior } from './CockpitInterior.js';
+import { SEATS } from '../config/CrewConfigs.js';
+import { PilotFigure } from './crew/PilotFigure.js';
 import { TerrainSystem, getDetailTexture, getSurfaceHeight } from '../world/TerrainSystem.js';
 import { AirportBuilder } from '../world/AirportBuilder.js';
 import { AirportTrafficManager } from '../world/AirportTrafficManager.js';
@@ -27,6 +29,7 @@ import { CarrierView } from '../carrier/CarrierView.js';
 import { CargoRenderer } from '../gameplay/CargoRenderer.js';
 import { RangeRenderer } from '../gameplay/RangeRenderer.js';
 import { StoresRenderer } from '../gameplay/StoresRenderer.js';
+import { RefuelRenderer } from '../gameplay/RefuelRenderer.js';
 import { WEAPON_LAYOUTS } from '../config/WeaponLayouts.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAA } from './fxaa.js';
@@ -88,6 +91,8 @@ class ScenePass extends Pass {
   }
 }
 
+const clampAngle = (v) => Math.min(0.6, Math.max(-0.6, v));
+
 export class SceneManager {
   /** @param {HTMLElement} container @param {{ quality?: string, baseUrl?: string }} [options] */
   constructor(container, options = {}) {
@@ -116,10 +121,13 @@ export class SceneManager {
     this.cargoSystem = null;                       // 由 main.js 指定，見 gameplay/CargoSystem.js
     this.range = new RangeRenderer(this.scene, getDetailTexture());
     this.stores = new StoresRenderer();            // 機上的飛彈與掛架
+    this.refuel = new RefuelRenderer(this.scene);  // 加油機、受油管與受油口
+    this.refuelSystem = null;                      // 由 main.js 指定，見 gameplay/RefuelSystem.js
     this.rangeSystem = null;                       // 由 main.js 指定，見 gameplay/TargetRange.js
     this.loader = new AircraftModelLoader({ baseUrl: options.baseUrl ?? '' });
     this.cameraController = new CameraController(this.camera, r.domElement);
     this.cockpit = new CockpitInterior();
+    this.pilots = []; this.crew = null; this._gazeQ = new THREE.Quaternion();
 
     this.carrier = new CarrierView(this.scene, options.deck, { baseUrl: options.baseUrl, lite: !!options.touch });   // 飛天航母
     this.quality = options.quality ?? 'medium';
@@ -187,8 +195,8 @@ export class SceneManager {
     this.fxaa.uniforms.uTexel.value.set(1 / (w * pr), 1 / (h * pr));
   }
 
-  /** 載入機型外觀並掛上特效 */
-  async setAircraft(config) {
+  /** 載入機型外觀並掛上特效；crew 為飛行員裝備（config/CrewConfigs.js），沒有飛行員模型的機型為 null */
+  async setAircraft(config, crew = null, rear = true) {
     const { object, spec, source } = await this.loader.load(config);
     if (this.aircraft) this._dispose(this.aircraft);
     this.aircraft = object;
@@ -198,16 +206,40 @@ export class SceneManager {
     this.scene.add(object);
     object.add(this.cockpit.build(config, spec));
     this.cameraController.cockpit = this.cockpit.view;
+    this.setCrew(crew, rear);
     this.effects.attach(object, spec, config);
     this.cargo.attach(object);
+    this.refuel.attach(object, config);
     this.stores.attach(object, config.armed ? WEAPON_LAYOUTS[config.id] : undefined);
     return source;
   }
 
+  /** 換上另一個中隊的飛行員；rear 為雙座機的後座是否有人（穿著相同裝備），單座機不受影響 */
+  setCrew(crew, rear = true) {
+    for (const p of this.pilots) p.dispose();
+    this.crew = crew; this.pilots = [];
+    this.cameraController.pilot = !!crew;
+    if (!crew) return;
+    const [ex, ey, ez] = this.spec.eye, seats = this.aircraft.userData.rig.seats ?? [];
+    this.pilots = [new PilotFigure(crew, { grips: this.cockpit.kit.grips }), ...(rear ? seats.slice(1, SEATS[this.config.id]) : []).map(() => new PilotFigure(crew, { spare: true }))];
+    this.pilots.forEach((p, i) => { p.group.position.set(ex + (i ? seats[i][0] - seats[0][0] : 0), ey + (i ? seats[i][1] - seats[0][1] : 0), ez + (i ? seats[i][2] - seats[0][2] : 0)); this.aircraft.add(p.group); });
+  }
+
+  /** 飛行員的頭部朝向：靶機在視野內就看著它，否則看向轉彎的方向 */
+  _crewUpdate(t, dt, sim, mode) {
+    if (!this.pilots.length) return;
+    const d = this._gaze ??= new THREE.Vector3(), q = this.rangeSystem?.active && this.rangeSystem.target;
+    let yaw = clampAngle(-t.roll * 0.0065) * (t.onGround ? 0 : 1) - sim.input.yaw * 0.3, pitch = Math.min(0.3, Math.max(0, (t.nz - 1.5) * 0.07));
+    if (q) { d.set(q.x - this.origin.x, q.y, q.z - this.origin.z).sub(this.aircraft.position).applyQuaternion(this._gazeQ.copy(this.aircraft.quaternion).invert()); yaw = Math.atan2(-d.x, -d.z); pitch = Math.atan2(d.y, Math.hypot(d.x, d.z)); if (Math.abs(yaw) > 2.2) yaw = pitch = 0; }
+    const near = mode === 'cockpit' || mode === 'pilot', far = !near && this.camera.position.distanceTo(this.aircraft.position) > 120;
+    this.pilots.forEach((p, i) => { p.group.visible = !far; if (p.group.visible) p.update(dt, { first: mode === 'cockpit' && !i, near, yaw, pitch, nz: t.nz, rudder: sim.input.yaw, live: near && !i }); });
+  }
+
   _dispose(o) {
     this.effects.cone.removeFromParent();
-    this.cargo.detach(); this.stores.detach();
+    this.cargo.detach(); this.stores.detach(); this.refuel.detach();
     this.cockpit.group.removeFromParent();
+    for (const p of this.pilots) p.dispose(); this.pilots = [];
     this.scene.remove(o);
     o.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); for (const x of [m.material].flat()) x.dispose(); } });
   }
@@ -283,20 +315,28 @@ export class SceneManager {
     this._rebase(sim);
     sim.applyToObject3D(this.aircraft, this.origin);
     t.steer = sim.input.yaw;
-    animateAircraft(this.aircraft, t, this.config, dt, this.cameraController.mode === 'cockpit', this.rangeSystem?.weapons.open);
-    if (this.rangeSystem) this.stores.update(this.rangeSystem.weapons, this.cameraController.mode === 'cockpit');
+    const inside = this.cameraController.mode === 'cockpit' || this.cameraController.mode === 'pilot';          // 兩者都顯示座艙內裝
+    animateAircraft(this.aircraft, t, this.config, dt, inside, this.rangeSystem?.weapons.open);
+    if (this.rangeSystem) this.stores.update(this.rangeSystem.weapons, inside);
     this.aircraft.updateMatrixWorld(true);
 
     const f = this.rangeSystem?.bombing?.focus;
     this.cameraController.sight = f && !t.onGround ? { key: f.key, x: f.x - this.origin.x, y: f.y, z: f.z - this.origin.z } : null;
+    const prey = this.rangeSystem?.active ? this.rangeSystem.target : null;
+    this.cameraController.quarry = prey ? { x: prey.x - this.origin.x, y: prey.y, z: prey.z - this.origin.z } : null;
+    this.cameraController.operator = this.refuel.eye(this.refuelSystem, this.origin);
     this.cameraController.update(cameraDt, this.aircraft, t, this.spec, this._groundAt);
     this._updateEye();
-    const inCockpit = this.cameraController.mode === 'cockpit';
-    for (const c of this.aircraft.userData.rig.canopy) c.visible = !inCockpit;
-    this.cockpit.update(t, inCockpit, {
+    const mode = this.cameraController.mode, inCockpit = mode === 'cockpit';
+    for (const c of this.aircraft.userData.rig.canopy) c.visible = !inside;
+    this.cockpit.update(t, inside, {
+      closeUp: mode === 'pilot',
       input: sim.input, time: this.time, x: this.aircraft.position.x + this.origin.x, z: this.aircraft.position.z + this.origin.z,
       rings: this.challenge.rings, target: this.challenge.target, cargo: this.cargoSystem?.active ? this.cargoSystem : null,
+      range: this.rangeSystem?.armed ? this.rangeSystem : null, nav: this.navSystem?.active ? this.navSystem : null, refuel: this.refuelSystem?.active ? this.refuelSystem : null,
     });
+
+    this._crewUpdate(t, cameraDt, sim, mode);
 
     this.atmosphere.update(t, this.camera, this.aircraft, this.time, this.spec.shadow);
     this.terrain.update(this.eye, this.origin, this.camera, this.time);
@@ -306,11 +346,15 @@ export class SceneManager {
     this.life?.update(sim, dt, this);
     const events = this.effects.update(t, dt, this.time, this.origin, this.camera, this.atmosphere, this.pixelHeight);
     if (this.cargoSystem) this.cargo.update(this.cargoSystem, dt, this.time, this.origin, this.eye, this.effects.trailColor, this.pixelHeight, inCockpit);
+    if (this.refuelSystem) this.refuel.update(this.refuelSystem, dt, this.origin);
     if (this.rangeSystem) this.range.update(this.rangeSystem, dt, this.origin, this.eye, this.effects.trailColor, this.pixelHeight);
     events.ring = this.challenge.update(sim, dt, this.origin, this.time);
     if (events.sonicBoom) this.cameraController.shake(0.9 * events.sonicBoom);
     return events;
   }
+
+  /** 座艙視角的視線方向（世界座標單位向量），供頭盔瞄準具使用 */
+  get gaze() { const m = this.camera.matrixWorld.elements; return { x: -m[8], y: -m[9], z: -m[10] }; }
 
   /** 供 HUD 使用：機首方向與 HUD 玻璃在畫面上的位置（CSS 像素） */
   headUpGeometry(w, h) {

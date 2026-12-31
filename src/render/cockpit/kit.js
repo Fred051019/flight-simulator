@@ -1,5 +1,6 @@
 /** cockpit/kit.js — 座艙組裝工具：面板、按鍵、顯示器圖集。座標以飛行員眼睛為原點，單位公尺，前方為 -Z */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const ATLAS_W = 2048, ATLAS_H = 1024;
 
@@ -37,10 +38,45 @@ export class CockpitKit {
     this.group.clear();
     this.screens = [];
     this.moving = [];
+    this.grips = {};                             // 飛行員雙手的位置：{ right, left }，見 render/crew/PilotFigure.js
     this.shadow = shadow;
     this.cursor = { x: 0, y: 0, row: 0 };
     this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
     this.mats = {};
+  }
+
+  /** 面板座標系：在 fn 內建立的零件都以此面板的中心與傾角為基準（x 向右、y 沿面板向上、z 朝飛行員） */
+  frame([x, y, z], { rx = 0, ry = 0, rz = 0 } = {}, fn) {
+    const node = new THREE.Group(), up = this.group;
+    node.position.set(x, y, z); node.rotation.set(rx, ry, rz, 'YXZ'); up.add(node);
+    this.group = node;
+    try { fn?.(node); } finally { this.group = up; }
+    return node;
+  }
+
+  /** 建立完成後，把不會動的零件依材質合併，減少繪製次數 */
+  finish() {
+    this.group.updateMatrixWorld(true);
+    const inv = this.group.matrixWorld.clone().invert(), sets = new Map(), M = new THREE.Matrix4();
+    const walk = (o) => {
+      if (o.userData.live || o.userData.moving) return;
+      if (o.isMesh && !o.material.transparent && !Array.isArray(o.material)) { if (!sets.has(o.material)) sets.set(o.material, []); sets.get(o.material).push(o); }
+      for (const c of o.children) walk(c);
+    };
+    walk(this.group);
+    for (const [material, list] of sets) {
+      if (list.length < 2) continue;
+      const parts = list.map((m) => {
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const n of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(n)) g.deleteAttribute(n);
+        return g.applyMatrix4(M.multiplyMatrices(inv, m.matrixWorld));
+      });
+      const g = mergeGeometries(parts);
+      for (const q of parts) q.dispose();
+      if (!g) continue;
+      for (const m of list) { m.removeFromParent(); m.geometry.dispose(); }
+      this.add(g, material);
+    }
   }
 
   /** 亮度下限 glow 模擬艙內泛光，避免背光時全黑 */
@@ -92,7 +128,7 @@ export class CockpitKit {
 
   /**
    * 顯示器：w×h 公尺，px 為每公尺像素；draw(c, w, h, telemetry, state)
-   * o: { rx, ry, bezel, buttons 每邊按鍵數, overlay 透明疊層 }
+   * o: { rx, ry, bezel, buttons 每邊按鍵數, overlay 透明疊層, fast 每批都更新（姿態等變化快的頁面）, color 邊框顏色 }
    */
   screen(w, h, px, draw, [x, y, z], o = {}) {
     const W = Math.round(w * px), H = Math.round(h * px), k = this.cursor;
@@ -108,7 +144,7 @@ export class CockpitKit {
     this.add(g, o.overlay ? this.overlayMaterial : this.screenMaterial, 0, 0, 0.003, 0, 0, 0, node);
     const b = o.bezel ?? 0.016;
     if (b) {
-      const m = this.mat(0x24282c, 0.6);
+      const m = this.mat(o.color ?? 0x24282c, 0.6);
       for (const s of [-1, 1]) {
         this.add(new THREE.BoxGeometry(w + b * 2, b, 0.016), m, 0, s * (h + b) / 2, 0, 0, 0, 0, node);
         this.add(new THREE.BoxGeometry(b, h, 0.016), m, s * (w + b) / 2, 0, 0, 0, 0, 0, node);
@@ -122,7 +158,7 @@ export class CockpitKit {
         }
       }
     }
-    this.screens.push({ rect, draw });
+    this.screens.push({ rect, draw, fast: !!o.fast });
     return node;
   }
 
@@ -159,7 +195,7 @@ export class CockpitKit {
 
   /** 可動件：pivot 位置與每幀回呼 */
   mover([x, y, z], update) {
-    const n = new THREE.Group(); n.position.set(x, y, z); this.group.add(n);
+    const n = new THREE.Group(); n.position.set(x, y, z); n.userData.moving = true; this.group.add(n);
     this.moving.push((t, s) => update(n, t, s));
     return n;
   }
@@ -172,18 +208,22 @@ export class CockpitKit {
     this.box(0.03, 0.026, 0.036, material, 0, height * 0.98, 0.004, -0.3, 0, 0, n);
     this.cyl(0.006, 0.012, this.mat(0xb23a2c, 0.5), 0.006, height * 1.05, 0.004, 0, 0, 0, n);
     const boot = new THREE.CylinderGeometry(0.022, 0.05, height * 0.22, 18); this.add(boot, this.mat(0x0f1112, 0.95), at[0], at[1] + height * 0.1, at[2]);
+    this.grips.right = { node: n, root: this.group, offset: [0, height * 0.5 - 0.04, 0], kind: 'stick', radius: 0.022 };
     return n;
   }
 
   /** 油門桿 count 支，前推為加油門 */
   throttles([x, y, z], count, gap, height, material, travel = 0.62) {
     this.box(gap * count + 0.05, 0.03, 0.26, this.mat(0x1a1d20), x, y + 0.005, z);
+    const levers = [];
     for (let i = 0; i < count; i++) {
       const X = x + (i - (count - 1) / 2) * gap;
       const n = this.mover([X, y - 0.03, z], (o, t, s) => { o.rotation.x = travel * 0.5 - s.input.throttle * travel - t.afterburner * 0.12; });
       this.box(0.014, height, 0.022, this.mat(0x777f85, 0.4, 0.6), 0, height / 2, 0, 0, 0, 0, n);
       this.add(new THREE.CapsuleGeometry(0.019, gap * 0.62, 4, 12), material, 0, height, 0, 0, 0, Math.PI / 2, n);
+      levers.push(n);
     }
+    this.grips.left = { node: levers, root: this.group, offset: [0, height + 0.004, 0.012], kind: 'rest' };
   }
 
   /** 手柄：value(t, s) 0~1 對應角度 from~to */
@@ -212,14 +252,29 @@ export class CockpitKit {
     }
   }
 
-  /** 抬頭顯示器玻璃；回傳的四角供 HUD 裁切 */
-  combiner(w, h, [x, y, z], rx, frame = 0x1b1e21) {
-    const node = new THREE.Group(); node.position.set(x, y, z); node.rotation.x = rx; this.group.add(node);
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfe8d8, transparent: true, opacity: 0.07, roughness: 0.02, depthWrite: false, side: THREE.DoubleSide }); this.owned.push(glass);
-    this.add(new THREE.PlaneGeometry(w, h), glass, 0, 0, 0, 0, 0, 0, node);
-    const m = this.mat(frame, 0.6); for (const s of [-1, 1]) this.add(new THREE.BoxGeometry(0.007, h, 0.012), m, s * w / 2, 0, 0, 0, 0, 0, node);
-    this.add(new THREE.BoxGeometry(w, 0.009, 0.014), m, 0, -h / 2, 0, 0, 0, 0, node);
-    this.hud = { node, corners: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] };
+  /**
+   * 抬頭顯示器玻璃；回傳的四角供 HUD 裁切
+   * o: { round 上緣圓角半徑, frame 框色, tint 玻璃色, posts 'side' 兩側立柱 | 'rim' 細框 | 'low' 只有下緣座, twin 第二片玻璃的前後間距 }
+   */
+  combiner(w, h, [x, y, z], rx, o = {}) {
+    if (typeof o === 'number') o = { frame: o };
+    const node = new THREE.Group(); node.position.set(x, y, z); node.rotation.x = rx; node.userData.live = true; this.group.add(node);
+    const glass = new THREE.MeshPhysicalMaterial({ color: o.tint ?? 0xbfe8d8, transparent: true, opacity: o.opacity ?? 0.07, roughness: 0.02, depthWrite: false, side: THREE.DoubleSide }); this.owned.push(glass);
+    const r = o.round ?? 0, W = w / 2, H = h / 2, outline = [];
+    outline.push([-W, -H]);
+    if (r) { for (let i = 0; i <= 8; i++) { const a = Math.PI - (i / 8) * Math.PI / 2; outline.push([-W + r + Math.cos(a) * r, H - r + Math.sin(a) * r]); } for (let i = 0; i <= 8; i++) { const a = Math.PI / 2 - (i / 8) * Math.PI / 2; outline.push([W - r + Math.cos(a) * r, H - r + Math.sin(a) * r]); } } else outline.push([-W, H], [W, H]);
+    outline.push([W, -H]);
+    const pane = () => new THREE.ShapeGeometry(new THREE.Shape(outline.map(([a, b]) => new THREE.Vector2(a, b))));
+    this.add(pane(), glass, 0, 0, 0, 0, 0, 0, node);
+    if (o.twin) this.add(pane(), glass, 0, 0, -o.twin, 0, 0, 0, node);
+    const m = this.mat(o.frame ?? 0x1b1e21, 0.6), posts = o.posts ?? 'side';
+    if (posts === 'rim') {
+      const curve = new THREE.CatmullRomCurve3(outline.map(([a, b]) => new THREE.Vector3(a, b, 0)), false, 'catmullrom', 0.05);
+      this.add(new THREE.TubeGeometry(curve, 90, 0.0032, 6), m, 0, 0, 0, 0, 0, 0, node);
+    } else if (posts === 'side') for (const s of [-1, 1]) this.add(new THREE.BoxGeometry(0.007, h - r * 0.9, 0.012 + (o.twin ?? 0)), m, s * W, -r * 0.45, -(o.twin ?? 0) / 2, 0, 0, 0, node);
+    this.add(new THREE.BoxGeometry(w, 0.009, 0.014 + (o.twin ?? 0)), m, 0, -H, -(o.twin ?? 0) / 2, 0, 0, 0, node);
+    this.hud = { node, corners: [[-W, -H], [W, -H], [W, H], [-W, H]] };
+    return node;
   }
 
   /** 椅背與頭枕（回頭可見） */

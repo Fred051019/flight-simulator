@@ -1,8 +1,8 @@
 /**
- * layouts.js — F-22、787、暗星、F/A-37 的座艙配置，以及全機型對照表 LAYOUTS（其餘見 modernLayouts、euroLayouts、transportLayouts）
+ * layouts.js — 787、暗星、F/A-37 的座艙配置，以及全機型對照表 LAYOUTS
+ * 其餘：真實戰機見 usFighters、euroLayouts，A350 見 modernLayouts，運輸機與轟炸機見 transportLayouts、heavyLayouts
  *
  * 依據：
- *  - F-22：公開資料的六具液晶顯示器配置（中央 8×8 吋、左右與下方各一 6.25 吋、前上方兩具小型）、整合控制面板、寬視野 HUD、右側桿左油門
  *  - 787：四具 12×9.1 吋橫列 + 中央台一具、備用儀表、模式控制面板、雙 HUD、駕駛盤、頂板
  *  - 暗星：電影設定無前風擋、以合成視景飛行；其餘面板位置為推估
  *  - F/A-37：電影座艙沒有公開配置，全部為依劇情設定的推估
@@ -13,47 +13,13 @@ import * as P from './instruments.js';
 import { applyAirframeShader } from '../airframeShader.js';
 import { NOSE_STATIONS, WINDSHIELD_GLSL } from '../airframes/b787.js';
 import { fuselage } from '../airframes/kit.js';
-import { a350, f15, f16, f35, fa18 } from './modernLayouts.js';
+import { a350 } from './modernLayouts.js';
+import { f15, f16, f22, f35, fa18 } from './usFighters.js';
 import { gripen, rafale, typhoon } from './euroLayouts.js';
 import { c17, c5 } from './transportLayouts.js';
 import { b1, b2, b52 } from './heavyLayouts.js';
 
 const UP = Math.PI / 2;
-
-function f22(k) {
-  const black = k.mat(0x131517, 0.95), grey = k.mat(0x33393e, 0.9), dark = k.mat(0x1f2327, 0.9);
-  k.tub({ w: [0.4, 0.46], front: -0.98, back: 0.62, floor: -1.12, sill: -0.33, rear: 0.12, rail: 0.12 }, dark, black);
-  // 遮光罩
-  k.add(new THREE.CylinderGeometry(0.42, 0.44, 0.44, 40, 1, false, UP, Math.PI).rotateX(UP).scale(1, 0.2, 1), black, 0, -0.305, -0.925);
-  k.box(0.2, 0.07, 0.3, black, 0, -0.215, -0.86);
-  k.combiner(0.27, 0.27, [0, -0.02, -0.68], -0.42);
-  k.wallTrim(0.43, -0.7, 0.5, -0.37, grey);
-  // 主儀表板
-  k.box(0.82, 0.62, 0.05, grey, 0, -0.66, -0.735, -0.16);
-  const z = -0.69, rx = -0.16;
-  k.screen(0.203, 0.203, 1900, (c, w, h, t, s) => P.nav(c, w, h, t, s), [0, -0.53, z], { rx, buttons: 5 });
-  k.screen(0.159, 0.159, 2000, P.fighterEngine, [-0.232, -0.5, z + 0.012], { rx, ry: 0.16, buttons: 4 });
-  k.screen(0.159, 0.159, 2000, P.flightControls, [0.232, -0.5, z + 0.012], { rx, ry: -0.16, buttons: 4 });
-  k.screen(0.159, 0.159, 2000, P.pfd, [0, -0.748, z + 0.05], { rx: -0.3, buttons: 4 });
-  // 前上方：兩具小型顯示器夾著整合控制面板
-  k.screen(0.102, 0.07, 2400, P.ufdCaution, [-0.135, -0.343, z + 0.025], { rx, bezel: 0.009 });
-  k.screen(0.102, 0.07, 2400, P.ufdFuel, [0.135, -0.343, z + 0.025], { rx, bezel: 0.009 });
-  k.keys(0.13, 0.078, [['COM', 'NAV', 'STPT', 'ALT'], ['1', '2', '3', 'AP'], ['4', '5', '6', 'HUD'], ['7', '8', '9', '0']], [0, -0.342, z + 0.03], { rx });
-  k.keys(0.1, 0.08, [['●GEAR', 'LAND'], ['○BRK', '○LT']], [-0.29, -0.365, z + 0.02], { rx, ry: 0.2 });
-  k.keys(0.1, 0.08, [['○CAB', '○OXY'], ['ECS', 'APU']], [0.29, -0.365, z + 0.02], { rx, ry: -0.2 });
-  k.gearHandle([-0.352, -0.5, z + 0.05]);
-  // 側台：左油門、右側桿
-  for (const s of [-1, 1]) k.box(0.17, 0.5, 1.15, grey, s * 0.37, -0.8, -0.02);
-  k.keys(0.15, 0.36, [['○CABIN', '○TEMP'], ['L GEN', 'R GEN'], ['ENG L', 'ENG R'], ['●APU', 'BATT'], ['○VOL', '○VOL']], [-0.37, -0.548, 0.27], { rx: -UP });
-  k.keys(0.15, 0.4, [['○INT', '○EXT'], ['ANTI ICE', 'PITOT'], ['●OXY', '○FLOW'], ['CANOPY', 'SEAT']], [0.37, -0.548, 0.26], { rx: -UP });
-  k.throttles([-0.36, -0.52, -0.18], 2, 0.05, 0.12, black, 0.8);
-  k.stick([0.36, -0.55, -0.2], 0.15, black, 0.1);
-  k.seat(0, 0.1, 0x23282a);
-  for (const s of [-1, 1]) k.add(new THREE.TorusGeometry(0.035, 0.009, 8, 20), k.mat(0xe2b714, 0.6), s * 0.21, -0.72, 0.02, 0, UP);  // 彈射手柄
-  // 腳舵踏板
-  for (const s of [-1, 1]) { const n = k.mover([s * 0.12, -0.98, -0.82], (o, t, q) => { o.position.z = -0.82 + s * q.input.yaw * -0.05; }); k.box(0.09, 0.14, 0.02, grey, 0, 0, 0, -0.4, 0, 0, n); }
-  return { look: -0.1, fov: 74, cut: { lo: [-0.6, -1.3, -1.02], hi: [0.6, 1.2, 1.35] } };
-}
 
 function b787(k, spec) {
   const trim = k.mat(0x8f8c84, 0.9, 0, 0.2), dark = k.mat(0x3c4043, 0.9), black = k.mat(0x17191b, 0.95), panel = k.mat(0x6d6f6e, 0.85, 0, 0.2);
@@ -162,7 +128,7 @@ function darkstar(k) {
   k.keys(0.3, 0.12, [['●BUS A', '●BUS B', 'APU'], ['○LT', 'ENG L', 'ENG R']], [0, top - 0.012, -0.36], { rx: UP });
   k.stick([0.35, -0.57, -0.22], 0.15, black, 0.12);
   k.seat(0, 0.12, 0x2a2d30);
-  return { look: -0.12, fov: 74, cut: { lo: [-3, -2, -9], hi: [3, 1, -0.7] } };   // 前視攝影機不會拍到自己的機首
+  return { look: -0.12, fov: 74, cut: { lo: [-3, -2, -9], hi: [3, 1, -0.7] }, open: { lo: [-3, -2, -9], hi: [3, 1, 2] }, room: 0.6 };   // 前視攝影機不會拍到自己的機首
 }
 
 function fa37(k) {

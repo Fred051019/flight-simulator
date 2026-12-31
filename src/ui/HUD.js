@@ -5,14 +5,16 @@
 import { groundAlert } from '../audio/alerts.js';
 import { AIM, GLIDE } from '../world/NavigationSystem.js';
 import { DRONES, GUN } from '../gameplay/TargetRange.js';
+import { DROGUE_POINT, TANKER, reach } from '../config/RefuelConfigs.js';
 import { SITES } from '../gameplay/BombRun.js';
+import { HelmetDisplay } from './HelmetDisplay.js';
 
 const KT = 1.94384, FT = 3.28084, RAD = Math.PI / 180;
 const INK = '#d9f7e6', DIM = 'rgba(217,247,230,.62)', WARN = '#ff5a48', CAUTION = '#ffc94d', BLUE = '#7cc7ff', ROUTE = '#ff7df2';
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif';
 
 export const FCS_NAME = { NORMAL: '標準保護', UNLIMITED: '解除限制', DIRECT: '直接操縱' };
-export const CRASH_TEXT = { HARD_LANDING: '下沉率過大，起落架折斷', GROUND_IMPACT: '撞擊地面', TERRAIN_IMPACT: '撞上地形', WATER: '高速撞擊水面', CARRIER: '撞上雲脊號', DITCHED: '已在水面迫降。此機型沒有浮筒，無法再起飛' };
+export const CRASH_TEXT = { HARD_LANDING: '下沉率過大，起落架折斷', GROUND_IMPACT: '撞擊地面', TERRAIN_IMPACT: '撞上地形', WATER: '高速撞擊水面', CARRIER: '撞上雲脊號', MIDAIR: '撞上加油機', DITCHED: '已在水面迫降。此機型沒有浮筒，無法再起飛' };
 
 /** 不緊急的提醒，顯示在角落的訊息欄 */
 export function cautions(t) {
@@ -27,7 +29,7 @@ export function cautions(t) {
 const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 export class CockpitHUD {
-  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d'); }
+  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d'); this.helmet = new HelmetDisplay(this); }
 
   resize() {
     const r = Math.min(devicePixelRatio || 1, 2), w = this.canvas.clientWidth, h = this.canvas.clientHeight;
@@ -48,10 +50,10 @@ export class CockpitHUD {
     this.clear();
     const { c, w, h } = this, k = view.touch ? Math.max(0.6, Math.min(1.1, w / 1080, h / 460)) : Math.max(0.78, Math.min(1.15, h / 820)), top = view.top ?? 0;
     c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = view.touch ? 0 : 4; c.lineJoin = 'round';
-    this.rate(t);
+    this.rate(t); this.helmet.boxed = false;
     if (view.nav?.active && view.guiding) this.approachBoxes(view);
     if (view.carrier) this.carrier(t, view, w / 2, k);
-    if (view.mode === 'cockpit') this.headUp(t, view);
+    if (view.mode === 'cockpit') { this.headUp(t, view); if (view.hmd) this.helmet.draw(t, view, k); }
     if (view.overlay) {
       if (view.touch) this.strip(t, w / 2, view.nav?.active);
       else {
@@ -60,12 +62,13 @@ export class CockpitHUD {
         this.altitude(t, w * 0.5 + Math.min(w * 0.33, 430), h * 0.47, k);
       }
     }
-    if (view.overlay || view.nav?.active) this.heading(t, w / 2, top + (view.touch ? 19 : 26) * k, k, view.nav, view.touch ? 118 : 210);
+    if (view.overlay || (view.nav?.active && view.mode !== 'pilot')) this.heading(t, w / 2, top + (view.touch ? 19 : 26) * k, k, view.nav, view.touch ? 118 : 210);
     // 觸控的座艙視角：面板放到下方，讓出抬頭顯示器
     const low = view.touch && view.mode === 'cockpit' ? h - 132 * k : 0, side = !view.touch ? 26 : view.mode === 'cockpit' ? 186 : 104, below = view.touch ? 78 : top + 40 * k;
     if (view.challenge) this.challenge(t, view, side, low || below, k);
-    if (view.cargo?.active && !t.onGround) this.cargo(t, view, side, low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
-    if (view.range?.armed && (view.range.state !== 'idle' || view.range.recent > 0) && !(t.onGround && view.range.state === 'idle')) this.range(view, side + (view.touch && !low ? 38 : 0), low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
+    if (view.refuel?.active) this.refuel(t, view, side, low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
+    else if (view.cargo?.active && !t.onGround) this.cargo(t, view, side, low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
+    if (view.range?.armed && !view.refuel?.active && (view.range.state !== 'idle' || view.range.recent > 0) && !(t.onGround && view.range.state === 'idle')) this.range(view, side + (view.touch && !low ? 38 : 0), low || below + (view.touch || view.challenge?.result.state === 'idle' ? 0 : 156 * k), k);
     this.warnings(t, view, w / 2, Math.max(h * 0.24, top + 122 * k), k);
     c.shadowBlur = 0;
   }
@@ -136,9 +139,35 @@ export class CockpitHUD {
     if (z) this.marker(camera, z.east - origin.x, z.ground, -z.north - origin.z, { k, color: g?.ready ? '#7dffb0' : '#ff9a5c', radius: 80, name: '空投區 ' });
   }
 
+  /** 空中加油：加油機距離、接近速度、油量，以及對接位置的瞄準圖 */
+  refuel(t, { refuel: r, camera, origin, config, helper, touch }, x, y, k) {
+    const { c, w, h } = this, G = '#7dffb0', tone = { ok: G, go: '#ffb066', bad: WARN }, cue = r.cue(), rows = [], fuel = t.fuel / config.mass.maxFuel, o = r.off, v = r.vel[2];
+    rows.push([`空中加油　${r.boom ? '硬管' : '軟管'}`, 15, DIM, 600], [cue[0], 17, tone[cue[1]], 700]);
+    rows.push([`距離 ${r.gap > 1000 ? `${(r.gap / 1000).toFixed(1)} km` : `${r.gap.toFixed(r.gap < 20 ? 1 : 0)} m`}　接近 ${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)} m/s`, 14, r.gap < 60 && v > 4 ? WARN : INK]);
+    if (r.connected || r.given) rows.push([`${r.flowing ? `輸油 ${Math.round(r.flow).toLocaleString('en')} kg/分` : r.connected ? '已接上' : '未接上'}　已加 ${(r.given / 1000).toFixed(1)} t`, 14, r.flowing ? G : INK]);
+    rows.push([`燃油 ${Math.round(fuel * 100)}%　可再飛約 ${Math.round(reach(config, t.fuel) / 10) * 10} NM`, 14, fuel < 0.2 ? CAUTION : INK], [helper, 13, DIM]);
+    let H = 20 * k; for (const q of rows) H += (q[1] + 8) * k;
+    this.plate(x - 12, y - 24 * k, 268 * k, H);
+    let Y = y - 24 * k; for (const [s, size, color, weight] of rows) { Y += (size + 8) * k; this.text(s, x, Y, size * k, color, 'left', weight ?? 500); }
+    c.fillStyle = 'rgba(255,255,255,.2)'; c.fillRect(x, Y + 7 * k, 244 * k, 4 * k); c.fillStyle = fuel < 0.2 ? CAUTION : G; c.fillRect(x, Y + 7 * k, 244 * k * Math.min(1, fuel), 4 * k);
+    const at = r.world(r.phase === 'join' ? [0, 0, 0] : r.goal);
+    if (!r.connected) this.marker(camera, at.x - origin.x, at.y, at.z - origin.z, { k, color: r.phase === 'join' ? BLUE : 'rgba(125,255,176,.9)', radius: r.phase === 'join' ? 24 : 0.3, name: r.phase === 'join' ? '加油機 ' : r.boom ? '對接位置 ' : '浮錨 ', visible: (d) => r.phase === 'join' || d > 14 });
+    if (r.phase === 'join') return;
+    // 瞄準圖：由後往前看，圓點是對接位置，移到中央；右側直條為前後距離
+    const R = (touch ? 50 : 62) * k, X = touch ? w / 2 : w / 2 + 178 * k, C = h - R - (touch ? 14 : 40) * k, line = r.connected && !r.boom ? [r.rel[0] - DROGUE_POINT[0], r.rel[1] - DROGUE_POINT[1]] : o, side = Math.hypot(line[0], line[1]), span = side > 8 ? 30 : side > 2.5 ? 8 : 2.5, m = R / span, ok = r.connected || r.reaching ? G : '#ffb066';
+    c.save(); c.shadowBlur = 0; c.fillStyle = 'rgba(6,16,20,.6)'; c.beginPath(); c.arc(X, C, R, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = 'rgba(125,255,176,.55)'; c.stroke(); c.clip();
+    c.strokeStyle = 'rgba(125,255,176,.25)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X, C - R); c.lineTo(X, C + R); c.moveTo(X - R, C); c.lineTo(X + R, C); c.stroke();
+    c.strokeStyle = G; c.beginPath(); c.arc(X, C, Math.max(5, (r.boom ? 1.5 : 0.45) * m), 0, 7); c.stroke();
+    const px = X - line[0] * m, py = C + line[1] * m; c.fillStyle = ok; c.beginPath(); c.arc(px, py, 5 * k, 0, 7); c.fill(); c.restore();
+    const bx = X + R + 16 * k, zone = r.connected && !r.boom ? { v: r.slack, a: TANKER.hose.flowFrom, b: TANKER.hose.flowTo, lo: 0, hi: TANKER.hose.push } : { v: -o[2], a: r.boom ? -1.5 : -0.3, b: r.boom ? 1.5 : 0.3, lo: -15, hi: 5 }, yy = (q) => C + R - (Math.max(0, Math.min(1, (q - zone.lo) / (zone.hi - zone.lo)))) * 2 * R;
+    c.save(); c.shadowBlur = 0; c.fillStyle = 'rgba(6,16,20,.6)'; c.fillRect(bx, C - R, 10 * k, 2 * R); c.fillStyle = 'rgba(125,255,176,.45)'; c.fillRect(bx, yy(zone.b), 10 * k, Math.max(3, yy(zone.a) - yy(zone.b))); c.fillStyle = ok; c.fillRect(bx - 4 * k, yy(zone.v) - 2 * k, 18 * k, 4 * k); c.restore();
+    const word = (e, a, b) => (Math.abs(e) < (r.boom ? 0.8 : 0.25) ? '' : `${e > 0 ? a : b} ${Math.abs(e).toFixed(1)}`), tips = r.connected ? '' : [word(line[1], '下降', '上升'), word(line[0], '左移', '右移'), word(o[2], '前進', '後退')].filter(Boolean).join('　') || '位置正確';
+    if (tips) this.text(tips, X, C - R - 9 * k, 14 * k, tips === '位置正確' ? G : INK, 'center', 600);
+  }
+
   /** 靶機射擊：成績與彈藥面板、靶機標記、準星與預瞄圈；平時用過武器或開著彈艙時只顯示彈藥與準星 */
   range({ range: r, camera, origin, bestRange, keys, touch }, x, y, k) {
-    const c = this.c, done = r.state === 'finished', rows = [], bomb = r.bombing;
+    const c = this.c, icon = (this._cross ??= Object.assign(new Image(), { src: 'ui/crosshair.png' })), done = r.state === 'finished', rows = [], bomb = r.bombing;
     if (done) {
       rows.push([r.reason === 'crash' ? '墜毀，本局結束' : '時間到', 15, '#7dffb0', 600], [`${r.score.toLocaleString('en')} 分`, 30, INK, 700], [`${bomb ? `命中 ${r.kills} 個靶　投彈` : `擊落 ${r.kills} 架　機砲`}命中率 ${Math.round(r.accuracy * 100)}%`, 14, INK]);
       rows.push([!bestRange ? '第一次紀錄' : r.score > bestRange ? `新紀錄！先前 ${bestRange.toLocaleString('en')} 分` : `最佳 ${bestRange.toLocaleString('en')} 分`, 13, DIM], [keys.again, 13, DIM]);
@@ -151,6 +180,7 @@ export class CockpitHUD {
       if (W.hasBay) rows.push([`彈艙　${W.openness > 0.96 ? '開啟' : W.openness < 0.01 ? '關閉' : '作動中'}`, 14, W.openness > 0.01 ? '#7dffb0' : INK]);
       if (t && bomb) rows.push([`${SITES[t.kind].name}　${SITES[t.kind].points} 分`, 14, lock ? WARN : INK, 600]);
       else if (t) rows.push([`${DRONES[t.kind].name}　${lock ? '已鎖定' : r.lock > 0 ? '鎖定中' : '未鎖定'}`, 14, lock ? WARN : INK, 600]);
+      if (t?.warned && !bomb) rows.push([`靶機警告　${t.warned === 'missile' ? '飛彈接近' : '被鎖定'}　干擾彈 ${t.bursts}`, 13, CAUTION]);
     }
     let h = 12 * k; for (const q of rows) h += (q[1] + 8) * k;
     this.plate(x - 12, y - 24 * k, 232 * k, h);
@@ -158,13 +188,14 @@ export class CockpitHUD {
     if (done) return;
     if (bomb) { this.bombsight(r, camera, origin, k, touch); return; }
     for (const d of r.drones) {
-      const on = d === r.target;
+      const on = d === r.target; if (on && this.helmet.boxed) continue;       // 頭盔顯示器已框住目標
       this.marker(camera, d.x - origin.x, d.y, d.z - origin.z, { k, color: on ? (r.lock >= 1 ? WARN : '#7dffb0') : 'rgba(255,176,102,.8)', radius: 7, visible: (dist, behind) => on || !behind });
     }
     // 準星在機首前方 1,200 m；預瞄圈為砲彈與靶機相遇的位置
     const n = r.nose, p = r.pos, aim = this.project(camera, p.x + n.x * 1200 - origin.x, p.y + n.y * 1200, p.z + n.z * 1200 - origin.z), lead = r.lead && this.project(camera, r.lead.x - origin.x, r.lead.y, r.lead.z - origin.z);
     c.save(); c.lineWidth = 2;
-    if (aim) { c.strokeStyle = '#7dffb0'; c.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(aim.x + a * 6, aim.y + b * 6); c.lineTo(aim.x + a * 17, aim.y + b * 17); } c.stroke(); c.fillStyle = '#7dffb0'; c.fillRect(aim.x - 1, aim.y - 1, 2, 2); }
+    if (aim && icon.complete && icon.naturalWidth) { const q = 92 * k; c.drawImage(icon, aim.x - q / 2, aim.y - q / 2, q, q); }
+    else if (aim) { c.strokeStyle = '#7dffb0'; c.beginPath(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(aim.x + a * 6, aim.y + b * 6); c.lineTo(aim.x + a * 17, aim.y + b * 17); } c.stroke(); c.fillStyle = '#7dffb0'; c.fillRect(aim.x - 1, aim.y - 1, 2, 2); }
     if (lead) { const near = aim && Math.hypot(lead.x - aim.x, lead.y - aim.y) < 26; c.strokeStyle = near ? WARN : '#ffb066'; c.beginPath(); c.arc(lead.x, lead.y, 13, 0, 7); c.stroke(); if (near) this.text('開火', lead.x, lead.y - 22 * k, 13 * k, WARN, 'center', 700); }
     c.restore();
   }
@@ -177,7 +208,11 @@ export class CockpitHUD {
     const q = this.project(camera, p.x - origin.x, p.y, p.z - origin.z);
     c.save(); c.lineWidth = 2; c.strokeStyle = cue ? WARN : G;
     if (q) { c.beginPath(); c.arc(q.x, q.y, 11, 0, 7); c.moveTo(q.x - 19, q.y); c.lineTo(q.x - 6, q.y); c.moveTo(q.x + 6, q.y); c.lineTo(q.x + 19, q.y); c.moveTo(q.x, q.y - 19); c.lineTo(q.x, q.y - 6); c.moveTo(q.x, q.y + 6); c.lineTo(q.x, q.y + 19); c.stroke(); }
+    // 落點準星（CCIP）：由機首方向拉一條線到落點，並標出落下時間
+    const n = r.nose, o = r.pos, bore = this.project(camera, o.x + n.x * 1200 - origin.x, o.y + n.y * 1200, o.z + n.z * 1200 - origin.z);
+    if (q && bore) { const L = Math.hypot(q.x - bore.x, q.y - bore.y); if (L > 24) { c.lineWidth = 1.5; c.beginPath(); c.moveTo(bore.x, bore.y); c.lineTo(q.x - ((q.x - bore.x) * 12) / L, q.y - ((q.y - bore.y) * 12) / L); c.stroke(); } }
     c.restore();
+    if (q) this.text(`CCIP ${p.time.toFixed(1)} 秒`, q.x + 24, q.y + 5, 12 * k, cue ? WARN : G, 'left', 600);
     if (!r.active) return;
     const R = (touch ? 66 : 78) * k, X = touch ? w / 2 : w / 2 + 178 * k, Y = h - R - (touch ? 26 : 34) * k, far = a ? Math.hypot(a.ahead, a.side) : 9e9, span = far > 1500 ? 3000 : far > 500 ? 1500 : 500, m = R / span;
     c.save(); c.shadowBlur = 0; c.fillStyle = 'rgba(6,16,20,.6)'; c.beginPath(); c.arc(X, Y, R, 0, 7); c.fill(); c.lineWidth = 1.5; c.strokeStyle = cue ? WARN : 'rgba(125,255,176,.55)'; c.stroke(); c.clip();
