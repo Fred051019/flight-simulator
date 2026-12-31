@@ -23,6 +23,7 @@ import { AirportBuilder } from '../world/AirportBuilder.js';
 import { AirportTrafficManager } from '../world/AirportTrafficManager.js';
 import { CityScape } from '../world/CityScape.js';
 import { CanyonChallenge } from '../world/CanyonChallenge.js';
+import { CarrierView } from '../carrier/CarrierView.js';
 import { CargoRenderer } from '../gameplay/CargoRenderer.js';
 import { RangeRenderer } from '../gameplay/RangeRenderer.js';
 import { StoresRenderer } from '../gameplay/StoresRenderer.js';
@@ -120,6 +121,7 @@ export class SceneManager {
     this.cameraController = new CameraController(this.camera, r.domElement);
     this.cockpit = new CockpitInterior();
 
+    this.carrier = new CarrierView(this.scene, options.deck, { baseUrl: options.baseUrl, lite: !!options.touch });   // 飛天航母
     this.quality = options.quality ?? 'medium';
     this.touch = !!options.touch;
     const q = QUALITY[this.quality];
@@ -133,7 +135,8 @@ export class SceneManager {
     this.fxaa = new ShaderPass(FXAA);                // 沒有多重取樣時的邊緣平滑
     this.composer.addPass(this.fxaa);
     this.setQuality(this.quality);
-    this._groundAt = (x, z) => getSurfaceHeight(x + this.origin.x, z + this.origin.z);
+    // 鏡頭的地面：在母艦上方時為甲板
+    this._groundAt = (x, z) => this.carrier.ops?.cameraFloor(-(z + this.origin.z), x + this.origin.x, this.camera.position.y) ?? getSurfaceHeight(x + this.origin.x, z + this.origin.z);
     this._pose = { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } };
     addEventListener('resize', () => this.resize());
   }
@@ -298,6 +301,7 @@ export class SceneManager {
     this.atmosphere.update(t, this.camera, this.aircraft, this.time, this.spec.shadow);
     this.terrain.update(this.eye, this.origin, this.camera, this.time);
     for (const a of this.airports) a.update(this.origin, this.eye, this.time, this.camera, this.pixelHeight, this.atmosphere.elevation);
+    this.carrier.update(dt, sim, this.origin, this.eye, this.atmosphere.elevation, this.camera);
     this.city?.update(this.eye, this.origin, this.atmosphere.elevation);
     this.life?.update(sim, dt, this);
     const events = this.effects.update(t, dt, this.time, this.origin, this.camera, this.atmosphere, this.pixelHeight);

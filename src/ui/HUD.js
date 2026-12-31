@@ -12,7 +12,7 @@ const INK = '#d9f7e6', DIM = 'rgba(217,247,230,.62)', WARN = '#ff5a48', CAUTION 
 const FONT = '"Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif';
 
 export const FCS_NAME = { NORMAL: '標準保護', UNLIMITED: '解除限制', DIRECT: '直接操縱' };
-export const CRASH_TEXT = { HARD_LANDING: '下沉率過大，起落架折斷', GROUND_IMPACT: '撞擊地面', TERRAIN_IMPACT: '撞上地形', WATER: '高速撞擊水面', DITCHED: '已在水面迫降。此機型沒有浮筒，無法再起飛' };
+export const CRASH_TEXT = { HARD_LANDING: '下沉率過大，起落架折斷', GROUND_IMPACT: '撞擊地面', TERRAIN_IMPACT: '撞上地形', WATER: '高速撞擊水面', CARRIER: '撞上雲脊號', DITCHED: '已在水面迫降。此機型沒有浮筒，無法再起飛' };
 
 /** 不緊急的提醒，顯示在角落的訊息欄 */
 export function cautions(t) {
@@ -50,6 +50,7 @@ export class CockpitHUD {
     c.shadowColor = 'rgba(0,0,0,.75)'; c.shadowBlur = view.touch ? 0 : 4; c.lineJoin = 'round';
     this.rate(t);
     if (view.nav?.active && view.guiding) this.approachBoxes(view);
+    if (view.carrier) this.carrier(t, view, w / 2, k);
     if (view.mode === 'cockpit') this.headUp(t, view);
     if (view.overlay) {
       if (view.touch) this.strip(t, w / 2, view.nav?.active);
@@ -267,13 +268,13 @@ export class CockpitHUD {
    * ILS 進場光框：沿 3° 下滑道每 0.5 浬一個，框的寬高隨距離放大（角度大致固定）
    * 遠處的點依地球曲率下移，與場景著色器一致，才會貼合跑道
    */
-  approachBoxes({ nav, camera, origin, mode }) {
+  approachBoxes({ nav, camera, origin, mode, glide = GLIDE, aim = AIM, tight = 1 }) {
     const { c, w, h } = this, f = nav.field, s = nav.state;
     if (s.out < 250 || s.out > 45000) return;
     const m = camera.matrixWorldInverse.elements, e = camera.projectionMatrix.elements, eye = camera.position;
     const project = (right, out, up) => {
-      const lz = 100 - AIM + out, X = f.x + right * f.cos - lz * f.sin - origin.x, Z = f.z + right * f.sin + lz * f.cos - origin.z, d2 = (X - eye.x) ** 2 + (Z - eye.z) ** 2;
-      const Y = f.elevation + out * Math.tan(GLIDE) + up - d2 / 12742017.6;
+      const lz = 100 - aim + out, X = f.x + right * f.cos - lz * f.sin - origin.x, Z = f.z + right * f.sin + lz * f.cos - origin.z, d2 = (X - eye.x) ** 2 + (Z - eye.z) ** 2;
+      const Y = f.elevation + out * Math.tan(glide) + up - d2 / 12742017.6;
       const vz = m[2] * X + m[6] * Y + m[10] * Z + m[14];
       if (vz > -5) return null;
       return [w / 2 + ((m[0] * X + m[4] * Y + m[8] * Z + m[12]) * e[0]) / -vz * w / 2, h / 2 - ((m[1] * X + m[5] * Y + m[9] * Z + m[13]) * e[5]) / -vz * h / 2];
@@ -282,7 +283,7 @@ export class CockpitHUD {
     const first = Math.floor((s.out - (mode === 'cockpit' ? 1500 : 150)) / 926);
     for (let i = Math.max(0, first - 9); i <= Math.min(first, 30); i++) {
       const out = 500 + i * 926; if (out > s.out - 100) continue;
-      const a = 60 + out * 0.0075, b = 26 + out * 0.0036, q = [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => project(x, out, y));
+      const a = (60 + out * 0.0075) * tight, b = (26 + out * 0.0036) * tight, q = [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => project(x, out, y));
       if (q.some((p) => !p)) continue;
       const near = 1 - (first - i) / 11;
       c.globalAlpha = 0.25 + 0.7 * near; c.strokeStyle = ROUTE; c.lineWidth = 1 + 1.6 * near;
@@ -292,6 +293,18 @@ export class CockpitHUD {
       c.stroke();
     }
     c.restore();
+  }
+
+  /** 雲脊號：遠處顯示方位標記，進場時顯示下滑道光框與高低、左右偏差 */
+  carrier(t, { carrier, camera, origin, mode, overlay, top, touch }, x, k) {
+    const { place, guide, distance } = carrier;
+    if (!guide && distance > 900) this.marker(camera, place.x - origin.x, place.altitude, place.z - origin.z, { k, color: '#7df0e2', radius: 260, name: '雲脊號 ', visible: (d) => d < 40000 });
+    if (!guide) return;
+    // 著陸點在艦體座標 z = aim；approachBoxes 的跑道頭在局部 z = 100
+    this.approachBoxes({ nav: { field: { x: place.x, z: place.z + carrier.aim, cos: 1, sin: 0, elevation: place.altitude }, state: { out: Math.max(guide.out, 260) } }, camera, origin, mode, glide: carrier.glide, aim: 100, tight: 0.5 });
+    if (!overlay) return;
+    const lim = 3 + guide.out * 0.012, side = 5 + guide.out * 0.02, a = guide.high > lim ? '偏高' : guide.high < -lim ? '偏低' : '高度正確', b = guide.side > side ? '往左修' : guide.side < -side ? '往右修' : '對準中線', ok = Math.abs(guide.high) <= lim && Math.abs(guide.side) <= side;
+    this.text(`${a}　${b}　${guide.out > 1000 ? `${(guide.out / 1000).toFixed(1)} km` : `${Math.round(guide.out)} m`}`, x, (top ?? 0) + (touch ? 94 : 92) * k, 17 * k, guide.high < -lim ? WARN : ok ? '#7dffb0' : CAUTION, 'center', 700);
   }
 
   /** 紫紅色航點指針：目的地方位；超出刻度範圍時貼在邊緣並顯示轉向箭頭 */

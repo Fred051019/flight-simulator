@@ -8,6 +8,8 @@
 import { sampleAtmosphere } from '../physics/FlightPhysicsEngine.js';
 import { tripFuel } from '../world/NavigationSystem.js';
 import { RUN_IN, RUN_IN_HEIGHT } from '../world/dropZones.js';
+import { CARRIER, CATAPULTS, LAUNCH_Y, RUNWAY } from '../carrier/carrierDeck.js';
+import { canOperate } from '../carrier/CarrierOps.js';
 
 const KT = 0.514444, FT = 0.3048, G = 9.80665;
 const airliner = (c) => c.category === 'airliner';
@@ -17,11 +19,21 @@ const num = (v) => Math.round(v).toLocaleString('en');
 /** 高空衝刺的目標馬赫數（能以最大推力維持） */
 const DASH = { darkstar: 3.6, 'fa-37': 2.6, 'f-15ex': 2.1, 'f-22': 1.8, 'f-16c': 1.6, 'fa-18e': 1.35, 'f-35a': 1.4, rafale: 1.5, typhoon: 1.8, 'gripen-e': 1.6 };
 
+/** 雲脊號附近的位置：behind 為著陸點後方距離，up 為甲板上方高度 */
+const nearShip = (behind, up, right = 0) => ({ north: -(CARRIER.z + RUNWAY.aim + behind), east: CARRIER.x + right, altitude: CARRIER.altitude + up, heading: 0, wind: [-CARRIER.wind, 0, 0] });
+/** 不適合起降的機型：從母艦右側通過 */
+const flyBy = (c) => ({ ...nearShip(5000, 260, 900), speed: c.speeds ? c.speeds.approach * 1.7 : 170 });
+const TOO_BIG = '這架飛機太大或進場太快，不適合在雲脊號起降，已改為從旁通過；請換戰機';
+
 export const SPAWNS = Object.freeze({
   runway: { quick: 1, name: '機場跑道頭起飛', short: '跑道', make: () => ({ onGround: true, flaps: 0.5 }) },
   cruise: { quick: 2, name: '30,000 英尺高空巡航', short: '高空巡航', make: (c) => ({ altitude: 30000 * FT, mach: airliner(c) ? cruiseOf(c) : 0.9 }) },
   canyon: { quick: 3, name: '峽谷低空入口', short: '峽谷', hint: '超低空 80 m、550 節高速切入', make: () => ({ north: 6900, agl: 80, speed: 550 * KT }) },
   strato: { quick: 4, name: '80,000 英尺平流層衝壓衝刺', short: '平流層', make: (c) => ({ altitude: 80000 * FT, mach: DASH[c.id] ?? c.speeds?.dash?.mach ?? cruiseOf(c), input: { throttle: 1, afterburner: !!c.propulsion.thrustWet, scramjet: !!c.propulsion.scramjet } }) },
+  landing: { quick: 9, name: '雲脊號降落', short: '母艦降落', training: true, ship: true, hint: '沿光框下降，觸地後會自動勾住攔截索',
+    make: (c) => (canOperate(c) ? { ...nearShip(4200, 4200 * Math.tan(RUNWAY.glide) + 4), speed: 80 * 1.22, flaps: 1, gearDown: true } : flyBy(c)) },
+  carrier: { quick: '0', name: '雲脊號起飛', short: '母艦起飛', training: true, ship: true, hint: '推滿油門，按 / 彈射',
+    make: (c) => (canOperate(c) ? { north: -(CARRIER.z + CATAPULTS[1].z0), east: CARRIER.x + CATAPULTS[1].x, altitude: CARRIER.altitude + LAUNCH_Y + 2, onGround: true, flaps: 0.5, wind: [-CARRIER.wind, 0, 0] } : flyBy(c)) },
   air: { name: '空中 3,000 m', make: (c) => ({ altitude: 3000, mach: airliner(c) ? 0.5 : 0.7 }) },
   alps: { name: '雪山', training: true, make: (c) => ({ north: 12000, east: 15000, altitude: 3600, heading: 90, speed: airliner(c) ? 190 : 230 }) },
   coast: { name: '群島海面', training: true, make: (c) => ({ north: -4000, east: -27000, altitude: 120, heading: 300, speed: airliner(c) ? 130 : 220 }) },
@@ -89,7 +101,7 @@ export function prepareSpawn(config, id, groundHeight, nav, cargo = 0) {
     let top = -Infinity; for (let d = 0; d <= 300; d += 50) top = Math.max(top, groundHeight((init.north ?? 0) + d * Math.cos(a.heading / 57.29577951), (init.east ?? 0) + d * Math.sin(a.heading / 57.29577951)));
     init.altitude = top + agl;
   }
-  return { ...fit(config, init, [], cargo), input };
+  return { ...fit(config, init, SPAWNS[id].ship && !canOperate(config) ? [TOO_BIG] : [], cargo), input };
 }
 
 /** 飛行中換機：保留位置、高度、航向與速度 */

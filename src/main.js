@@ -20,6 +20,8 @@ import { DROP_ZONES } from './world/dropZones.js';
 import { CargoSystem, HARD_TOUCHDOWN } from './gameplay/CargoSystem.js';
 import { isBomber } from './config/WeaponLayouts.js';
 import { TargetRange } from './gameplay/TargetRange.js';
+import { CarrierDeck, RUNWAY as SHIP } from './carrier/carrierDeck.js';
+import { CarrierOps } from './carrier/CarrierOps.js';
 import { WaterContact } from './flight/WaterContact.js';
 import { RING_HEIGHT } from './world/canyonCourse.js';
 import { AIRPORTS, AIRPORT_IDS, getAirport } from './world/GlobalAirportDatabase.js';
@@ -78,7 +80,7 @@ const BOMBING = { name: '轟炸靶場', training: true };
 const AIRDROP = { name: '低空空投', hint: '目標在正前方 7.5 公里，按 O 開貨艙門', training: true };
 const CARGO_MODES = { freight: { name: '貨運' }, airdrop: { name: '空投' }, empty: { name: '空機' } };
 const TRAINING = 'TRAIN', WARPS = [1, 4, 16];
-const EXTRA_STARTS = Object.fromEntries(Object.entries(SPAWNS).filter(([, v]) => !v.quick));
+const EXTRA_STARTS = Object.fromEntries(Object.entries(SPAWNS).filter(([, v]) => !v.quick || v.ship));
 
 const store = { // 只記住偏好設定；瀏覽器不允許儲存時照常運作
   get(k, d) { try { return localStorage.getItem(`flightsim_${k}`) ?? d; } catch { return d; } },
@@ -107,10 +109,12 @@ const audio = new FlightAudioEngine({ volume: Number(store.get('volume', '70')) 
 const bindings = new Bindings(store);
 const input = new InputManager(bindings, (a) => actions[a]?.(), store);
 let keySettings = null;
-const TOUCH_NAMES = { ramp: '艙門', autopilot: '自駕' };
+const TOUCH_NAMES = { ramp: '艙門', autopilot: '自駕', carrier: '彈射' };
 /** 操作提示：鍵盤說按鍵，觸控說按鈕名稱 */
 const how = (id) => (TOUCH ? `點「${TOUCH_NAMES[id]}」` : `按 ${bindings.short(id)}`);
 const nav = new NavigationSystem(), water = new WaterContact(), autopilot = new Autopilot(groundHeightNED), atc = new AtcController(), cargo = new CargoSystem(groundHeightNED, (n, e) => isWater(e, -n)), radio = new RadioVoice(audio), range = new TargetRange(getSurfaceHeight, Math.random, isWater), geo = new GeoData(), imagery = new GeoImagery(geo);
+
+const deck = new CarrierDeck(), ship = new CarrierOps(deck);      // 飛天航母「雲脊號」：只在試飛場世界
 
 const toast = (text, ms = 2600) => { app.toast = { text, until: performance.now() + ms }; };
 
@@ -142,6 +146,8 @@ const actions = {
   primary: () => { if (app.state === 'ready') begin(); else if (app.state === 'flying' && app.crashShown) again(); else if (app.state === 'paused') app.state = 'flying'; else if (app.state === 'menu') resume(); },   // 手機中央的大按鈕
   menu: () => { if (keySettings?.isOpen) keySettings.close(); else if (app.state === 'menu') resume(); else if (app.state !== 'loading') openMenu(); },
   spawn1: () => startFlight('runway'), spawn2: () => startFlight('cruise'), spawn3: () => startFlight('canyon'), spawn4: () => startFlight('strato'),
+  spawn5: () => startFlight('landing'), spawn6: () => startFlight('carrier'),
+  carrier: () => { if (app.state !== 'flying' || app.sim.crashed) return; const why = ship.press(app.sim); if (ship.state === 'tow') { app.sim.setInput({ throttle: 0, afterburner: false }); input.hold(app.sim.input); } if (why) toast(why, 2400); },
 };
 
 /* ───────── 航線 ───────── */
@@ -150,15 +156,15 @@ const actions = {
 async function loadWorld() {
   const key = choice.dep === TRAINING ? TRAINING : `${choice.dep}>${choice.arr}`;
   if (app.world === key) return;
-  if (choice.dep === TRAINING) { app.scene.setWorld(null); nav.setRoute(null, null, null); } else {
+  if (choice.dep === TRAINING) { app.scene.setWorld(null); nav.setRoute(null, null, null); progress('準備雲脊號', 0.1); await app.scene.carrier.build(); } else {
     const a = getAirport(choice.dep), b = getAirport(choice.arr);
     try { await buildRoute(a, b, await geo.region(a, b, (v) => progress('載入地形資料', v * 0.5)), a); } catch (e) {
       console.error(e);
-      choice.dep = TRAINING; app.scene.setWorld(null); nav.setRoute(null, null, null); toast('無法載入地球資料，改用試飛場', 6000);
+      choice.dep = TRAINING; app.scene.setWorld(null); nav.setRoute(null, null, null); await app.scene.carrier.build(); deck.active = true; toast('無法載入地球資料，改用試飛場', 6000);
       app.world = TRAINING; renderRoute(); return;
     }
   }
-  app.world = key;
+  app.world = key; deck.active = choice.dep === TRAINING;
   renderRoute();
 }
 
@@ -403,10 +409,20 @@ function rangeEvents(list) {
   }
 }
 
+/** 母艦的提示與鏡頭震動 */
+function shipEvents() {
+  for (const e of ship.events) {
+    toast(e.text, e.ms);
+    if (e.kind === 'trap' || e.kind === 'launch') app.scene.cameraController.shake(0.5);
+  }
+  ship.events.length = 0;
+}
+
 /** 操作提示與一般提醒：放在角落的訊息欄 */
 let shownNote = '';
 function updateNote(flying) {
   const list = flying ? cautions(app.sim.telemetry) : [];
+  if (flying && ship.action && !app.sim.crashed) list.unshift(ship.action.hint.replace('{key}', TOUCH ? `點「${ship.action.name}」` : `按 ${bindings.short('carrier')} `));
   if (flying && app.toast && performance.now() < app.toast.until) list.unshift(app.toast.text);
   const s = list.join('\n');
   if (s !== shownNote) { shownNote = s; $('note').textContent = s; $('note').hidden = !s; }
@@ -429,7 +445,7 @@ function progress(text, v) {
 
 async function setAircraft(id) {
   const config = getAircraftConfig(id);
-  app.sim = new FlightPhysicsEngine(config, { groundHeight: groundHeightNED });
+  app.sim = new FlightPhysicsEngine(config, { groundHeight: groundHeightNED, platform: deck });
   await app.scene.setAircraft(config);
   panel.setAircraft(config);
   audio.setAircraft(config);
@@ -485,7 +501,8 @@ async function startFlight(id = choice.start, keep = false) {
     if (!swap) choice.start = id;
     sim.reset({ ...plan.init, cargo: { mass: cargo.mass, x: sim.cfg.cargo?.loadX ?? 0 } });
     cargo.apply(sim);
-    if (!nav.active) sim.wind.fill(0);
+    if (!nav.active && !plan.init.wind) sim.wind.fill(0);
+    ship.reset(sim, id === 'carrier' && !swap);
     sim.fcs.mode = 'NORMAL';
     input.reset(sim.input, plan.input);
     const held = swap && autopilot.on;
@@ -501,7 +518,7 @@ async function startFlight(id = choice.start, keep = false) {
     await scene.restart(sim, (v) => progress('生成地形', v));
     audio.reset();
     const need = scene.config.propulsion.scramjet && id === 'strato' && !swap ? [] : plan.notes;
-    toast(need[0] ?? (swap ? sim.cfg.name : spawn.hint ? `${spawn.name}：${spawn.hint.replace('按 O', how('ramp'))}` : spawn.name), need.length ? 6500 : 2600);
+    toast(need[0] ?? (swap ? sim.cfg.name : spawn.hint ? `${spawn.name}：${spawn.hint.replace('按 O', how('ramp')).replace('按 / ', TOUCH ? how('carrier') : `${how('carrier')} `)}` : spawn.name), need.length ? 6500 : 2600);
     app.started = true;
   } finally {
     progress('', 1);
@@ -662,7 +679,7 @@ function updateTouch() {
   if (document.body.dataset.phase !== s) document.body.dataset.phase = s;
   if (!app.sim?.telemetry.warnings || !input.touch) return;
   input.touch.suspended = autopilot.on;
-  input.touch.show({ t: app.sim.telemetry, input: autopilot.on ? { ...input.state, ...app.sim.input } : { ...app.sim.input, ...input.state }, config: app.sim.cfg, cargo: cargo.active, paused: app.state === 'paused', autopilot: autopilot.on, warp: nav.warp, route: nav.active, range });
+  input.touch.show({ t: app.sim.telemetry, input: autopilot.on ? { ...input.state, ...app.sim.input } : { ...app.sim.input, ...input.state }, config: app.sim.cfg, cargo: cargo.active, paused: app.state === 'paused', autopilot: autopilot.on, warp: nav.warp, route: nav.active, range, carrier: ship.action?.name ?? null });
 }
 
 /** 按鍵提示：依目前的按鍵設定與機型產生 */
@@ -671,7 +688,7 @@ function renderHints() {
   const rows = [
     [k('pitchDown', 'pitchUp'), '推桿 / 拉桿'], [k('rollLeft', 'rollRight'), '左滾 / 右滾'], [k('yawLeft', 'yawRight'), '左舵 / 右舵'], [k('throttleUp', 'throttleDown'), '油門增 / 減'],
     ...(c?.propulsion.thrustWet ? [[k('afterburner'), '後燃器']] : []), ...(c?.propulsion.scramjet ? [[k('scramjet'), '超燃衝壓']] : []), ...(c?.geometry.swing ? [[k('wing'), '主翼']] : []),
-    [k('gear', 'flaps', 'airbrake'), `起落架 / 襟翼 / ${c?.devices?.chute ? '減速板（落地放減速傘）' : c?.category === 'airliner' ? '擾流板' : '減速板'}`], ...(c?.cargo ? [[k('ramp', 'brake'), '貨艙門 / 空投（地面為輪煞）']] : c?.devices?.ramp ? [[k('ramp', 'brake'), '機腹艙門 / 輪煞']] : [[k('brake'), '輪煞']]), ...(c?.armed ? [[k('range', 'nextTarget'), `${rangeName()} / 換目標`], range.bombing ? [k('missile'), '投彈'] : [k('gun', 'missile', ...(range.weapons.max('srm') ? ['missileShort'] : [])), `機砲 / ${range.weapons.kinds.map((q) => range.weapons.name(q)).join(' / ')}`], ...(range.weapons.hasBay && !c.devices.ramp ? [[k('ramp'), '彈艙門']] : [])] : []), [k('camera', 'fcs'), '視角 / 飛控模式'], ...(choice.dep === TRAINING ? [] : [[k('autopilot', 'skip'), '自動駕駛 / 跳轉進場'], [k('warpDown', 'warpUp'), '時間倍速']]), [k('mute', 'ui'), '靜音 / 隱藏介面'], ['Esc', '設定'],
+    [k('gear', 'flaps', 'airbrake'), `起落架 / 襟翼 / ${c?.devices?.chute ? '減速板（落地放減速傘）' : c?.category === 'airliner' ? '擾流板' : '減速板'}`], ...(c?.cargo ? [[k('ramp', 'brake'), '貨艙門 / 空投（地面為輪煞）']] : c?.devices?.ramp ? [[k('ramp', 'brake'), '機腹艙門 / 輪煞']] : [[k('brake'), '輪煞']]), ...(c?.armed ? [[k('range', 'nextTarget'), `${rangeName()} / 換目標`], range.bombing ? [k('missile'), '投彈'] : [k('gun', 'missile', ...(range.weapons.max('srm') ? ['missileShort'] : [])), `機砲 / ${range.weapons.kinds.map((q) => range.weapons.name(q)).join(' / ')}`], ...(range.weapons.hasBay && !c.devices.ramp ? [[k('ramp'), '彈艙門']] : [])] : []), [k('camera', 'fcs'), '視角 / 飛控模式'], ...(choice.dep === TRAINING ? [[k('carrier'), '雲脊號：牽引、升降機、彈射']] : []), ...(choice.dep === TRAINING ? [] : [[k('autopilot', 'skip'), '自動駕駛 / 跳轉進場'], [k('warpDown', 'warpUp'), '時間倍速']]), [k('mute', 'ui'), '靜音 / 隱藏介面'], ['Esc', '設定'],
   ];
   $('hintRows').replaceChildren(...rows.map(([a, b]) => { const r = el('tr', ''); r.append(el('th', a), el('td', b)); return r; }));
 }
@@ -718,11 +735,12 @@ export function frame(dt) {
     const warp = nav.warp, parts = warp * Math.ceil(dt / 0.034), h = (dt * warp) / parts, cruise = cruiseMach(sim.cfg) * 297;
     for (let i = 0; i < parts && !sim.crashed; i++) {         // 2. 物理（內部 120 Hz 固定步）與導航
       if (autopilot.on) autopilot.update(h, sim, nav, input.state);
-      sim.update(h);
+      if (!ship.before(sim, h)) { sim.update(h); ship.after(sim, h); }
       nav.update(sim, cruise);
       if (warp > 1 && nav.warp === 1) { toast(`回到 1x：${nav.warpBlock(t) || '接近目的地'}`, 3200); break; }
     }
     if (autopilot.done) { autopilot.done = false; toast(`已降落${nav.arr.name}。選擇下一個目的地可繼續飛行`, 8000); }
+    ship.refresh(sim); shipEvents();
     cargoEvents(cargo.update(dt * warp, sim, nav));             // 貨艙：棧板、降落傘、觸地評分
     rangeEvents(range.update(dt, sim, { gun: range.active ? input.trigger : input.gun && warp === 1, bay: !!input.state.ramp && range.weapons.hasBay }));  // 武器與靶機射擊
     input.bay = range.weapons.demand;
@@ -739,7 +757,7 @@ export function frame(dt) {
   if (sim.crashed && !app.crashShown && app.state === 'flying') {
     app.crashShown = true;
     scene.cameraController.shake(1);
-    $('crashText').textContent = CRASH_TEXT[sim.crashReason] ?? sim.crashReason;
+    $('crashText').textContent = sim.crashReason === 'CARRIER' ? `撞上雲脊號：${ship.hit}` : CRASH_TEXT[sim.crashReason] ?? sim.crashReason;
     $('crash').hidden = false;
   }
   if (events.ring === 'finish') recordRun(scene.challenge.result);
@@ -748,7 +766,8 @@ export function frame(dt) {
   if (flying) {
     hud.draw(sim.telemetry, {
       ...(mode === 'cockpit' ? scene.headUpGeometry(box.clientWidth, box.clientHeight) : {}), overlay: !app.bare && app.overlay[mode === 'cockpit' ? 'cockpit' : 'outside'],
-      touch: TOUCH, top: app.bare || TOUCH ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim, range, bestRange: app.bestRange, keys: { again: TOUCH ? `點「${range.bombing ? '靶場' : '靶機'}」再來一局` : `按 ${bindings.short('range')} 再來一局` } });
+      touch: TOUCH, top: app.bare || TOUCH ? 0 : $('bar').offsetHeight + $('route').offsetHeight, nav, guiding: atc.guiding && !app.bare, origin: scene.origin, mode, camera: scene.camera, config: sim.cfg, paused: app.state === 'paused', challenge: scene.challenge, best: app.best, cargo, sim, range, bestRange: app.bestRange, keys: { again: TOUCH ? `點「${range.bombing ? '靶場' : '靶機'}」再來一局` : `按 ${bindings.short('range')} 再來一局` },
+      carrier: deck.active && !sim.crashed ? { place: deck.place, aim: SHIP.aim, glide: SHIP.glide, distance: ship.distance ?? 1e9, guide: ship.guide(sim) } : null });
     panel.update(dt, sim.telemetry, sim.input);
   } else hud.clear();
   audio.update(dt, sim.telemetry, { mode, active: app.state === 'flying', ring: events.ring, gun: range.firing, ...listener(scene) });   // 6. 聲音
@@ -780,7 +799,7 @@ async function boot() {
   progress('準備場景', 0.05);
   await new Promise((r) => setTimeout(r, 30));
   try {
-    app.scene = new SceneManager($('view'), { quality: choice.quality, touch: TOUCH });
+    app.scene = new SceneManager($('view'), { quality: choice.quality, touch: TOUCH, deck });
   } catch (e) {
     $('loadText').textContent = '無法啟動 3D 畫面：這個瀏覽器或顯示卡不支援 WebGL 2。請改用最新版 Chrome 或 Edge，並開啟硬體加速。';
     console.error(e);
@@ -788,7 +807,7 @@ async function boot() {
   }
   if (TOUCH) { app.scene.cameraController.chaseZoom = 0.74; if (choice.quality === 'mobile') app.scene.setLoad(LOAD_LEVELS[load.level]); }   // 小螢幕：鏡頭靠近一點
   app.scene.atmosphere.setTimeOfDay(choice.time);
-  app.scene.cargoSystem = cargo; app.scene.rangeSystem = range;
+  app.scene.cargoSystem = cargo; app.scene.rangeSystem = range; app.scene.carrier.ops = ship;
   buildUI();
   try { audio.prepare(); } catch (e) { console.warn('無法合成音效樣本', e); }
   progress('生成地形', 0.2);
@@ -808,5 +827,5 @@ async function boot() {
   });
 }
 
-window.flightSim = { app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, range, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, load, ACTIONS };
+window.flightSim = { ship, deck, app, input, audio, bindings, choice, frame, startFlight, changeAircraft, nav, geo, imagery, water, cargo, range, autopilot, atc, radio, changeAirport, skipToApproach, setWarp, governor, load, ACTIONS };
 boot();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>擬真飛行模擬器</title>
-<meta name="claude:search" content="在瀏覽器試飛的 3D 擬真飛行模擬器。十八款機型：星宇航空 A350-1000 空山金與空山銀、787-9、C-17、C-5M、B-1B、B-2、B-52H、F/A-18E、F-16C、F-15EX、F-35A、F-22、陣風、颱風、獅鷲、SR-72 暗星、F/A-37。運輸機可載貨飛往各機場，或低空空投救援物資。即時合成的引擎、風切、音爆與語音告警，支援鍵盤、手把與飛行搖桿，本機版可用手機當體感搖桿。有鹽湖盆地、紅岩大峽谷、雪山與群島海岸，可沿光環路線挑戰低空穿越峽谷並計時計分。全地球航線模式：桃園、羽田、香港、洛杉磯、甘迺迪、希斯洛、杜拜、愛德華八座機場，含大圓導航、時間倍速、自動駕駛、ILS 進場與塔台語音。">
+<meta name="claude:search" content="在瀏覽器試飛的 3D 擬真飛行模擬器。十八款機型：星宇航空 A350-1000 空山金與空山銀、787-9、C-17、C-5M、B-1B、B-2、B-52H、F/A-18E、F-16C、F-15EX、F-35A、F-22、陣風、颱風、獅鷲、SR-72 暗星、F/A-37。運輸機可載貨飛往各機場，或低空空投救援物資。即時合成的引擎、風切、音爆與語音告警，支援鍵盤、手把與飛行搖桿，本機版可用手機當體感搖桿。有鹽湖盆地、紅岩大峽谷、雪山與群島海岸，可沿光環路線挑戰低空穿越峽谷並計時計分。試飛場上空有飛天航母雲脊號，可在上層甲板降落、從下層彈射起飛。全地球航線模式：桃園、羽田、香港、洛杉磯、甘迺迪、希斯洛、杜拜、愛德華八座機場，含大圓導航、時間倍速、自動駕駛、ILS 進場與塔台語音。">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0a1218">
 <meta name="mobile-web-app-capable" content="yes">
@@ -320,7 +320,7 @@ npm start</pre><p>再用電腦開啟 <code>http://localhost:8080</code>。</p></
     <button type="button" data-act="airbrake" data-t="airbrake">減速板<b></b></button>
   </div>
   <div id="touchTop"><button type="button" data-act="menu">設定</button><button type="button" data-act="pause" data-t="pause">暫停</button></div>
-  <div id="touchNav"><button type="button" data-act="autopilot" data-t="autopilot" aria-label="自動駕駛">自駕</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
+  <div id="touchNav"><button type="button" data-act="carrier" data-t="carrier" class="primary" hidden></button><button type="button" data-act="autopilot" data-t="autopilot" aria-label="自動駕駛">自駕</button><button type="button" data-act="warpNext" data-t="warp" aria-label="時間倍速">1x</button><button type="button" data-act="skip" data-t="skip">進場</button></div>
   <div id="touchActs">
     <button type="button" data-act="calibrate" data-t="calibrate" hidden>水平<b></b></button><button type="button" data-act="scramjet" data-t="scramjet" hidden>超燃衝壓<b></b></button><button type="button" data-act="wing" data-t="wing" hidden>主翼<b></b></button><button type="button" data-act="ramp" data-t="ramp" hidden>艙門<b></b></button><button type="button" data-act="nextTarget" data-t="nextTarget" hidden>目標<b></b></button><button type="button" data-act="range" data-t="range" hidden>靶機<b></b></button>
     <button type="button" data-act="flaps" data-t="flaps">襟翼<b></b></button><button type="button" data-act="gear" data-t="gear">起落架<b></b></button><button type="button" data-act="camera">視角<b>切換</b></button>

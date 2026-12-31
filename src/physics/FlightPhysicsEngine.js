@@ -407,12 +407,15 @@ export class FlightPhysicsEngine {
    * @param {number} [options.fixedStep=1/120] 物理步長（秒）
    * @param {number} [options.maxSubSteps=12]  單次 update 最多補幾步，避免卡頓後爆衝
    * @param {(north:number, east:number)=>number} [options.groundHeight] 地形海拔（m）
+   * @param {{ height(north,east,altitude):number|null, up:number }} [options.platform] 飛行甲板：腳下表面的海拔與上升速度，不在甲板上方時 height 回傳 null
    */
   constructor(config, options = {}) {
     this.cfg = config;
     this.fixedStep = options.fixedStep ?? 1 / 120;
     this.maxSubSteps = options.maxSubSteps ?? 12;
     this.groundHeight = options.groundHeight ?? (() => 0);
+    this.platform = options.platform ?? null;
+    this.external = null;  // 外力 (狀態向量, 引擎) => [北, 東, 下]（N，作用於重心）：攔截索、彈射器
     this.wind = [0, 0, 0]; // NED，m/s
     this.cargo = { mass: 0, x: 0 };        // 貨艙載重（kg）與其重心位置（機體 x，向前為正，m）
     this.aero = new AeroModel(config);
@@ -449,7 +452,7 @@ export class FlightPhysicsEngine {
    * 重置飛行狀態。空中起始會自動配平攻角與油門；onGround: true 則停在跑道頭。
    * speed 為真空速 m/s，亦可改用 mach。角度皆為度。
    */
-  reset({ north = 0, east = 0, altitude = 3000, speed, mach, heading = 0, onGround = false, fuel, payload, cargo, flaps = 0, gearDown } = {}) {
+  reset({ north = 0, east = 0, altitude = 3000, speed, mach, heading = 0, onGround = false, fuel, payload, cargo, flaps = 0, gearDown, wind } = {}) {
     const c = this.cfg;
     this.fuel = clamp(fuel ?? c.mass.defaultFuel, 0, c.mass.maxFuel);
     this.payload = payload ?? c.mass.payload;
@@ -470,6 +473,8 @@ export class FlightPhysicsEngine {
     this.crashReason = '';
     this.structuralFailure = false;
     this.peakNz = 1;
+    this.external = null;
+    if (wind) this.wind = [...wind];
     this.engine.reset(0);
     this.fcs.trim = 0;
     this.fcs.released = 0;
@@ -484,7 +489,7 @@ export class FlightPhysicsEngine {
       const nose = c.gear.wheels[0].pos;
       alpha = Math.atan2(nose[2] - main[2], nose[0] - main[0]); // 三輪著地的靜態俯仰角
       const height = main[2] * Math.cos(alpha) - main[0] * Math.sin(alpha);
-      x[2] = -(this.groundHeight(north, east) + height - c.gear.travel * 0.4);
+      x[2] = -(this._surface(north, east, altitude) + height - c.gear.travel * 0.4);
     } else {
       const air = sampleAtmosphere(altitude, this._air);
       const V = speed ?? (mach ?? (c.category === 'airliner' ? 0.7 : 0.8)) * air.speedOfSound;
@@ -492,6 +497,7 @@ export class FlightPhysicsEngine {
       alpha = this._trimAlpha(altitude, V);
       x[3] = V * Math.cos(heading * RAD);
       x[4] = V * Math.sin(heading * RAD);
+      if (wind) for (let i = 0; i < 3; i++) x[3 + i] += wind[i];   // speed 為空速
     }
     const cy = Math.cos((heading * RAD) / 2), sy = Math.sin((heading * RAD) / 2);
     const cp = Math.cos(alpha / 2), sp = Math.sin(alpha / 2);
@@ -618,6 +624,9 @@ export class FlightPhysicsEngine {
     return this._seed / 4294967296;
   }
 
+  /** 腳下的支撐面：在飛行甲板上方時為甲板，否則為地形 */
+  _surface(north, east, altitude) { return this.platform?.height(north, east, altitude) ?? this.groundHeight(north, east); }
+
   /** 計算狀態 x 的所有力與力矩；dx 不為 null 時寫入狀態導數 */
   _evaluate(x, dx) {
     const c = this.cfg, a = c.aero, g = c.geometry, F = this._f;
@@ -645,7 +654,7 @@ export class FlightPhysicsEngine {
     this.aero.setWing(this.pos.wing);
     const S = this.aero.S, b = this.aero.b, cb = g.chord;
 
-    const ground = this.groundHeight(x[0], x[1]);
+    const ground = this._surface(x[0], x[1], altitude), rise = this.platform?.up ?? 0;
     F.agl = altitude - ground;
 
     /* 左右翼分開計算：滾轉與偏航角速度會改變各翼的攻角與空速，
@@ -748,7 +757,7 @@ export class FlightPhysicsEngine {
         const cx = q * rz - r * ry, cy = r * rx - p * rz, cz = p * ry - q * rx;
         const vn = x[3] + r00 * cx + r01 * cy + r02 * cz;
         const ve = x[4] + r10 * cx + r11 * cy + r12 * cz;
-        const vd = x[5] + r20 * cx + r21 * cy + r22 * cz;
+        const vd = x[5] + rise + r20 * cx + r21 * cy + r22 * cz;        // 相對於甲板（升降機會移動）
         const N = Math.max(0, k * depth + damp * vd);
         // 地面切線方向：輪子滾動方向（含鼻輪轉向）與側向
         let hx = r00, hy = r10;
@@ -795,6 +804,11 @@ export class FlightPhysicsEngine {
     }
     l += A[0] * dr; m += A[1] * de; n += A[2] * dy;
     l += this._buffet[0]; m += this._buffet[1]; n += this._buffet[2];
+
+    if (this.external) { // 攔截索與彈射器：世界座標的力
+      const e = this.external(x, this);
+      fx += r00 * e[0] + r10 * e[1] + r20 * e[2]; fy += r01 * e[0] + r11 * e[1] + r21 * e[2]; fz += r02 * e[0] + r12 * e[1] + r22 * e[2];
+    }
 
     // 重力：隨高度遞減，並扣除高速沿地球曲面飛行的離心減重
     const horiz2 = x[3] * x[3] + x[4] * x[4];
@@ -972,6 +986,7 @@ export class FlightPhysicsEngine {
     t.fcsMode = this.fcs.mode;
     t.onGround = f.onGround;
     t.crashed = this.crashed;
+    t.overDeck = !!this.platform && this.platform.height(x[0], x[1], -x[2]) !== null;   // 下方是飛行甲板，不是地形
     t.crashReason = this.crashReason;
     t.structuralFailure = this.structuralFailure;
     const airborne = !f.onGround && f.speed > 20;

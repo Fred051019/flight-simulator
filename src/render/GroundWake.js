@@ -102,7 +102,7 @@ export class GroundWake {
   /** p：飛機絕對座標；eye：攝影機絕對座標；light：受光顏色 */
   update(t, dt, p, eye, span, light, pixelHeight) {
     const near = 1 - Math.min(1, Math.max(0, t.agl) / WAKE_AGL), fast = Math.min(1, Math.max(0, (t.groundSpeed - 60) / 140));
-    this.strength = t.onGround || t.crashed ? 0 : Math.sqrt(near) * fast;
+    this.strength = t.onGround || t.crashed || t.overDeck ? 0 : Math.sqrt(near) * fast;
     if (dt > 0 && this.prev && this.strength > 0.02) {
       const dx = p.x - this.prev.x, dz = p.z - this.prev.z, l = Math.hypot(dx, dz);
       if (l > 0.01 && l < 400) {

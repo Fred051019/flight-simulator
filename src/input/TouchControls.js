@@ -141,13 +141,13 @@ export class TouchControls {
   /** 取走推桿的新位置；沒有推動時為 null */
   takeLever() { if (this.lever === null) return null; const v = { throttle: this.lever, afterburner: this.burn }; this.lever = this.burn = null; return v; }
 
-  /** 依遙測更新按鈕狀態。s: { t, input, config, cargo, paused, autopilot, warp, route, range }；range 為 TargetRange */
-  show({ t, input, config, cargo, paused, autopilot, warp, route, range = null }) {
+  /** 依遙測更新按鈕狀態。s: { t, input, config, cargo, paused, autopilot, warp, route, range, carrier }；range 為 TargetRange */
+  show({ t, input, config, cargo, paused, autopilot, warp, route, range = null, carrier }) {
     this.wet = !!config.propulsion.thrustWet; this.burning = !!input.afterburner;
     if (!this.gripping) this.travel = thrustToLever(input.throttle ?? 0, this.burning, this.wet);
     if (this.mode === 'tilt') this._knob(this.tilt.roll, this.tilt.pitch);
     const flaps = Math.round((t.flaps ?? 0) * 100), drop = cargo && !t.onGround, weapons = range?.armed ? range.weapons : null, shoot = !!weapons && !t.onGround, hunt = shoot && range.active, swing = !!config.geometry.swing, door = !!(config.cargo || config.devices?.ramp || weapons?.hasBay);
-    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, t.onGround, paused, autopilot, warp, route, input.ramp, input.wing, input.scramjet, config.id, this.mode, shoot, range?.armed, range?.active, shoot && [weapons.count('lrm'), weapons.count('srm'), range.locks.lrm >= 1, range.locks.srm >= 1, range.locks.bomb >= 1, weapons.count('bomb'), !!range.reloading]].join();
+    const key = [Math.round(this.travel * 200), Math.round((input.throttle ?? 0) * 100), this.burning, input.gearDown, Math.round(t.gear * 20), flaps, input.airbrake, drop, t.onGround, paused, autopilot, warp, route, carrier, input.ramp, input.wing, input.scramjet, config.id, this.mode, shoot, range?.armed, range?.active, shoot && [weapons.count('lrm'), weapons.count('srm'), range.locks.lrm >= 1, range.locks.srm >= 1, range.locks.bomb >= 1, weapons.count('bomb'), !!range.reloading]].join();
     if (key === this.key) return;
     this.key = key;
     this._draw();
@@ -172,6 +172,7 @@ export class TouchControls {
     set('calibrate', '校正', false, this.mode !== 'tilt');
     set('pause', paused ? '繼續' : '暫停', paused);
     set('autopilot', '自駕', autopilot, !route); set('warp', `${warp}x`, warp > 1, !route); set('skip', '進場', false, !route);
+    set('carrier', carrier ?? '', false, !carrier);
     el.stick.dataset.mode = this.mode;
   }
 }
