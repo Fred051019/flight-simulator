@@ -29,7 +29,7 @@ export class CarrierView {
   build() {
     return (this.job ??= (async () => {
       let jets = [];
-      try { const r = await fetch(`${this.baseUrl}assets/carrier/parked.bin`); if (!r.ok) throw new Error(r.status); jets = parseParked(await r.arrayBuffer()); } catch (e) { console.warn('無法載入停放的戰機', e); }
+      try { const r = await fetch(`${this.baseUrl}assets/carrier/parked.json`); if (!r.ok) throw new Error(r.status); jets = parseParked(Uint8Array.from(atob((await r.json()).data), (c) => c.charCodeAt(0)).buffer); } catch (e) { console.warn('無法載入停放的戰機', e); }
       await new Promise((r) => setTimeout(r, 20));                 // 讓載入畫面先更新
       this.ship = new SkyCarrier({ jets });
       this.ship.setThrust(0.55);                                   // 頂著逆風保持定點

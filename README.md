@@ -183,7 +183,7 @@ flight-sim/
 │  ├─ ui/PhoneDialog.js             手機連線視窗與狀態燈
 │  └─ ui/qrcode.js                  QR Code 產生器
 ├─ assets/atc/                      塔台錄音：每座機場一個 MP3 與 index.json（約 6 MB）
-├─ assets/carrier/parked.bin        艦上停放戰機的低面數模型
+├─ assets/carrier/parked.json       艦上停放戰機的低面數模型
 ├─ tools/atc-voices/                重新產生塔台錄音的腳本
 ├─ tools/water/                     重新產生河川、湖泊與岸線距離資料的腳本
 ├─ assets/geo/                      衛星影像、水域、河川、高度（約 45 MB）
